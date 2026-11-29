@@ -87,8 +87,9 @@ pub(super) fn install(
     for index in 0..archive.len() {
         downloader.check_cancelled()?;
         let file = archive.by_index(index).map_err(|e| e.to_string())?;
-        let name = file.name().to_owned();
-        if file.is_dir() || !name.starts_with("maven/") {
+        let is_dir = file.is_dir();
+        let name = file.name().map_err(|e| e.to_string())?.into_owned();
+        if is_dir || !name.starts_with("maven/") {
             continue;
         }
         if file

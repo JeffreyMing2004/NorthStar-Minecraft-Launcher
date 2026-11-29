@@ -171,7 +171,8 @@ fn inspect_modrinth(root: &Path, path: &Path, allow_manual: bool) -> Result<Pack
     let mut expanded_size = 0u64;
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let name = entry.name().trim_end_matches('/');
+        let name = entry.name().map_err(|e| e.to_string())?;
+        let name = name.trim_end_matches('/');
         minecraft::safe_join(Path::new(""), name)?;
         if !entries.insert(name.to_ascii_lowercase()) {
             return Err("整合包包含重复或仅大小写不同的压缩条目。".into());
@@ -292,7 +293,8 @@ fn inspect_modrinth(root: &Path, path: &Path, allow_manual: bool) -> Result<Pack
             if entry.is_dir() {
                 continue;
             }
-            if let Some(relative) = entry.name().strip_prefix(prefix) {
+            let name = entry.name().map_err(|e| e.to_string())?;
+            if let Some(relative) = name.strip_prefix(prefix) {
                 pack_path(relative)?;
                 let key = relative.to_ascii_lowercase();
                 if destinations
@@ -302,7 +304,7 @@ fn inspect_modrinth(root: &Path, path: &Path, allow_manual: bool) -> Result<Pack
                     return Err("整合包文件路径存在大小写冲突。".into());
                 }
                 destinations.insert(key, relative.to_owned());
-                overrides.insert(relative.to_owned(), entry.name().to_owned());
+                overrides.insert(relative.to_owned(), name.into_owned());
             }
         }
     }

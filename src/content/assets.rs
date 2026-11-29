@@ -66,7 +66,7 @@ pub fn install_resource(
         }
     } else if !(0..zip.len()).any(|i| {
         zip.by_index(i)
-            .is_ok_and(|e| e.name().starts_with("shaders/"))
+            .is_ok_and(|e| e.name().is_ok_and(|n| n.starts_with("shaders/")))
     }) {
         return Err("光影包缺少 shaders/ 内容。".into());
     }

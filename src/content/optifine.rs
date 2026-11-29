@@ -30,7 +30,10 @@ pub fn import_optifine(
     }
     let zip = zip::ZipArchive::new(fs::File::open(path).map_err(|e| e.to_string())?)
         .map_err(|_| "OptiFine JAR 损坏。")?;
-    if !zip.file_names().any(|n| n == "optifine/Installer.class") {
+    if !zip
+        .file_names()
+        .any(|n| n.is_ok_and(|n| n == "optifine/Installer.class"))
+    {
         return Err("此文件未包含 OptiFine 安装器标记。".into());
     }
     import_local(root, instance, LocalKind::Mods, &[path.to_path_buf()], d)
