@@ -53,7 +53,7 @@ pub fn show(
             egui::TextEdit::singleline(&mut app.service.local.search)
                 .hint_text("搜索本地资源")
                 .frame(input_frame())
-                .desired_width((ui.available_width() - 316.0).max(150.0)),
+                .desired_width((ui.available_width() - 352.0).max(120.0)),
         );
         if download_button(ui, "导入文件", modify) {
             app.service

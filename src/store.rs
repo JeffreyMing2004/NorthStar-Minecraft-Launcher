@@ -26,10 +26,14 @@ pub struct Settings {
     pub microsoft_client_id: String,
     pub microsoft_redirect_uri: String,
     pub online_mode: bool,
+    /// Offline accounts have no Mojang profile; their skin is looked up on LittleSkin by name.
+    /// Disabled this only stops the public lookup — no credentials are ever sent either way.
+    pub littleskin_skins: bool,
     pub selected_instance: String,
     pub frpc_path: String,
     pub local_game_port: u16,
     pub backup_directory: String,
+    pub backup_policy: crate::instances::backup::Policy,
     pub launch: crate::minecraft::LaunchOptions,
 }
 
@@ -52,10 +56,12 @@ impl Default for Settings {
             microsoft_client_id: crate::accounts::DEFAULT_CLIENT_ID.into(),
             microsoft_redirect_uri: crate::accounts::DEFAULT_REDIRECT_URI.into(),
             online_mode: false,
+            littleskin_skins: true,
             selected_instance: String::new(),
             frpc_path: String::new(),
             local_game_port: 25565,
             backup_directory: String::new(),
+            backup_policy: Default::default(),
             launch: Default::default(),
         }
     }

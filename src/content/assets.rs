@@ -8,12 +8,27 @@ use std::{
     fs,
     path::Path,
 };
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ResourcePlan {
     pub target: Target,
     pub version: ContentVersion,
     pub kind: ContentKind,
     previous: Registry,
+}
+impl ResourcePlan {
+    pub fn revalidate(&mut self, root: &Path) -> Result<()> {
+        let target = current_target(root, &self.target)?;
+        let current = registry(&target.instance.game_directory(root)?)?;
+        let key = format!("{}:{}", self.kind.key(), self.version.project_id);
+        if current.pack != self.previous.pack
+            || current.resources.get(&key) != self.previous.resources.get(&key)
+        {
+            return Err("目标资源或整合包已变化，请重新生成资源方案。".into());
+        }
+        self.previous = current;
+        self.target = target;
+        Ok(())
+    }
 }
 pub fn plan_resource(
     root: &Path,

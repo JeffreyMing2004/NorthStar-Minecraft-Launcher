@@ -30,8 +30,8 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
         panel(ui, |ui| crate::cape_ui::controls(ui, app));
         return;
     }
-    if ui.available_width() >= 1000.0 {
-        ui.spacing_mut().item_spacing.x = 20.0;
+    if ui.available_width() >= 1120.0 {
+        ui.spacing_mut().item_spacing.x = 24.0;
         ui.columns(2, |columns| {
             panel(&mut columns[0], |ui| login(ui, app));
             panel(&mut columns[1], |ui| saved_accounts(ui, app));

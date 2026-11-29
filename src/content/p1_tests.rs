@@ -511,3 +511,31 @@ fn curseforge_key_is_only_sent_to_api_and_redirect_errors_do_not_expose_it() {
     worker.join().unwrap();
     assert!(server.requests.lock().unwrap().is_empty());
 }
+
+#[test]
+fn curseforge_key_cleaning_rejects_values_the_api_would_refuse() {
+    use crate::content::curseforge::clean;
+    assert_eq!(clean("  abc-123  ").as_deref(), Some("abc-123"));
+    assert_eq!(clean("\"abc-123\"").as_deref(), Some("abc-123"));
+    assert_eq!(clean(""), None);
+    assert_eq!(clean("   "), None);
+    assert_eq!(clean("abc 123"), None);
+    assert_eq!(clean("abc\n123"), None);
+    assert_eq!(clean(&"a".repeat(513)), None);
+    assert_eq!(clean(&"a".repeat(512)).map(|key| key.len()), Some(512));
+}
+
+#[test]
+fn unconfigured_curseforge_reports_a_hint_instead_of_failing_silently() {
+    let provider = crate::content::Provider::CurseForge;
+    assert_eq!(
+        provider.unavailable_hint().is_some(),
+        !provider.available(),
+        "提示与可用状态必须一致"
+    );
+    assert!(
+        crate::content::Provider::Modrinth
+            .unavailable_hint()
+            .is_none()
+    );
+}

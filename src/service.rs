@@ -18,6 +18,7 @@ pub mod backup;
 #[cfg(test)]
 mod backup_tests;
 pub mod content;
+pub mod health;
 mod pack_import;
 pub use pack_import::{PackImport, PackImportStatus};
 mod downloads;
@@ -59,6 +60,9 @@ pub enum LaunchPrompt {
 }
 
 enum Event {
+    Health(Box<crate::minecraft::health::Report>),
+    Repaired(Box<crate::minecraft::health::Report>),
+    PreparedImport(Box<crate::content::PackPlan>, egui::Context),
     ExternalSession(Box<nscl::external_auth::Session>),
     Migrated(crate::instances::Instance),
     ModTools(mod_tools::ModEvent),
@@ -83,6 +87,12 @@ enum Event {
 }
 
 pub struct GameService {
+    pub health_report: Option<crate::minecraft::health::Report>,
+    pub health_open: bool,
+    pub failed_launch: Option<String>,
+    pub repair_launch: Option<String>,
+    launch_backup: Option<backup::Automatic>,
+    pending_backup: Option<backup::Automatic>,
     pub active_instance: String,
     pub deleted_instance: Option<String>,
     pub identify_plan: Option<crate::content::IdentifyPlan>,
@@ -141,6 +151,12 @@ impl GameService {
             .map(|version| version.id.clone())
             .unwrap_or_default();
         Self {
+            health_report: None,
+            health_open: false,
+            failed_launch: None,
+            repair_launch: None,
+            launch_backup: None,
+            pending_backup: None,
             active_instance: String::new(),
             deleted_instance: None,
             identify_plan: None,
@@ -192,6 +208,10 @@ impl GameService {
         self.task != Task::Idle
     }
 
+    pub fn work_pending(&self) -> bool {
+        self.busy() || self.pending_backup.is_some()
+    }
+
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
@@ -240,6 +260,41 @@ impl GameService {
                 break;
             };
             match event {
+                Event::Health(report) => {
+                    self.task = Task::Idle;
+                    self.health_report = Some(*report);
+                }
+                Event::Repaired(report) => {
+                    self.task = Task::Idle;
+                    self.notice = "实例修复完成，已重新检查。".into();
+                    if report.ready() {
+                        self.resume_launch = self.repair_launch.take();
+                        if self.resume_launch.is_some() {
+                            self.health_open = false;
+                        }
+                    } else {
+                        self.repair_launch = None;
+                        self.notice = "自动修复已完成，仍有项目需要手动处理。".into();
+                    }
+                    self.health_report = Some(*report);
+                    self.refresh(settings);
+                }
+                Event::PreparedImport(plan, ctx) => {
+                    self.task = Task::Idle;
+                    if self.cancel.load(Ordering::Relaxed) {
+                        self.notice = "操作已取消。".into();
+                    } else {
+                        self.start_operation(
+                            crate::download_tasks::Operation::Content {
+                                plan: Box::new(ContentPlan::Pack(*plan)),
+                                backup: false,
+                                pack_instance: format!("pack-{}", uuid::Uuid::new_v4().simple()),
+                            },
+                            settings,
+                            &ctx,
+                        );
+                    }
+                }
                 Event::ModTools(event) => self.apply_mod_tools(event),
                 Event::Pack(event) => self.apply_pack(event, settings),
                 Event::LaunchPrompt(prompt) => {
@@ -300,6 +355,11 @@ impl GameService {
                     self.notice = "实例已删除。".into();
                 }
                 Event::Failed(error) => {
+                    if self.task == Task::Launch {
+                        self.failed_launch = Some(std::mem::take(&mut self.active_instance));
+                        self.launch_backup = None;
+                    }
+                    self.repair_launch = None;
                     self.queue.finish(
                         if error == "操作已取消。" {
                             crate::download_tasks::State::Cancelled
@@ -326,6 +386,7 @@ impl GameService {
                     self.notice = format!("游戏已启动（PID {pid}）");
                 }
                 Event::GameExited(result) => {
+                    self.pending_backup = self.launch_backup.take();
                     self.active_instance.clear();
                     self.game = None;
                     if self.game_control.stopped() {
@@ -385,6 +446,10 @@ impl GameService {
                 }
                 Event::Local(event) => self.apply_local(event),
                 Event::Backup(event) => self.apply_backup(event, settings),
+            }
+            if !self.busy() && self.queue.active.is_some() {
+                self.queue
+                    .finish(crate::download_tasks::State::Complete, self.notice.clone());
             }
             self.finish_pack_import();
         }
@@ -503,70 +568,28 @@ impl GameService {
         settings: &Settings,
         ctx: &egui::Context,
     ) {
-        if self.busy() {
-            return;
-        }
         if self.game.is_some() {
             self.error = Some("请先退出当前游戏，再安装或修复版本。".into());
             return;
         }
-        self.begin(Task::Install);
-        let root = store::game_directory(settings);
-        if self.queue.active.is_none() {
-            self.queue.enqueue(entry.clone(), loader.clone(), true);
-        }
-        let source = settings.source.clone();
-        let java = settings.configured_java().to_owned();
-        let cancel = self.cancel.clone();
-        let sender = self.sender.clone();
-        let context = ctx.clone();
-        std::thread::spawn(move || {
-            let reporter = reporter(&sender, &context);
-            let result =
-                Downloader::new(source, cancel, reporter).and_then(|downloader| match loader {
-                    Some(loader) => {
-                        minecraft::install_loader(&root, &entry, &loader, &java, &downloader)
-                    }
-                    None => minecraft::install(&root, &entry, &downloader),
-                });
-            send(
-                &sender,
-                &context,
-                match result {
-                    Ok(version) => Event::Installed(version),
-                    Err(error) => Event::Failed(error),
-                },
-            );
-        });
+        self.start_operation(
+            crate::download_tasks::Operation::Game { entry, loader },
+            settings,
+            ctx,
+        );
     }
 
-    pub fn install_java(&mut self, ctx: &egui::Context) {
-        if self.busy() || self.java_busy {
+    pub fn install_java(&mut self, settings: &Settings, ctx: &egui::Context) {
+        if self.java_busy {
             return;
         }
-        self.begin(Task::Install);
-        let (major, sender, cancel, ctx) = (
-            self.java_install_major,
-            self.sender.clone(),
-            self.cancel.clone(),
-            ctx.clone(),
+        self.start_operation(
+            crate::download_tasks::Operation::Java {
+                major: self.java_install_major,
+            },
+            settings,
+            ctx,
         );
-        let source = crate::minecraft::Source {
-            paused: self.paused.clone(),
-            ..Default::default()
-        };
-        std::thread::spawn(move || {
-            let result = Downloader::new(source, cancel, reporter(&sender, &ctx))
-                .and_then(|d| crate::java::install_runtime(major, &d));
-            send(
-                &sender,
-                &ctx,
-                match result {
-                    Ok(runtime) => Event::JavaInstalled(runtime),
-                    Err(error) => Event::Failed(error),
-                },
-            );
-        });
     }
 
     pub fn inspect_java(&mut self, path: Option<String>, ctx: &egui::Context) {
@@ -593,7 +616,11 @@ impl GameService {
         accounts: &crate::account_service::AccountService,
         ctx: &egui::Context,
     ) {
-        if self.busy() || self.game.is_some() || self.selected.is_empty() {
+        if self.busy()
+            || self.game.is_some()
+            || self.pending_backup.is_some()
+            || self.selected.is_empty()
+        {
             return;
         }
         if accounts.pending {
@@ -617,6 +644,13 @@ impl GameService {
             return;
         };
         self.begin(Task::Launch);
+        self.failed_launch = None;
+        self.launch_backup = settings.backup_policy.enabled.then(|| backup::Automatic {
+            root: store::game_directory(settings),
+            instance: instance.clone(),
+            destination: crate::instances::backup::directory(settings),
+            policy: settings.backup_policy.clone(),
+        });
         self.active_instance = instance.id.clone();
         self.game_control = minecraft::GameControl::default();
         self.show_diagnostics = false;
@@ -791,5 +825,7 @@ fn send(sender: &Sender<Event>, context: &egui::Context, event: Event) {
 
 #[cfg(test)]
 mod drop_tests;
+#[cfg(test)]
+mod p1_feature_tests;
 #[cfg(test)]
 pub(crate) mod tests;

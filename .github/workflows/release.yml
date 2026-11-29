@@ -43,6 +43,9 @@ jobs:
         env:
           RELEASE_REF_TYPE: ${{ github.ref_type }}
           RELEASE_REF_NAME: ${{ github.ref_name }}
+          # 默认不把 Key 注入公开产物：GitHub Release 的二进制可被任何人提取。
+          # 仅在本机构建或私有分发时取消下面一行注释。
+          # NSCL_CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: |
           $tag = if ($env:RELEASE_REF_TYPE -eq 'tag') { $env:RELEASE_REF_NAME } else { '' }
           ./scripts/Package-TestRelease.ps1 -Tag $tag

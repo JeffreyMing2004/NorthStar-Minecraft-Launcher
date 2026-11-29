@@ -116,27 +116,15 @@ impl GameService {
         let Some(plan) = self.pack_state.plan.clone() else {
             return;
         };
-        self.begin(Task::Content);
-        let (root, settings, sender, ctx, cancel) = (
-            store::game_directory(settings),
-            settings.clone(),
-            self.sender.clone(),
-            ctx.clone(),
-            self.cancel.clone(),
+        self.start_operation(
+            crate::download_tasks::Operation::UpdatePack {
+                plan: Box::new(plan),
+            },
+            settings,
+            ctx,
         );
-        std::thread::spawn(move || {
-            let result = Downloader::new(settings.source.clone(), cancel, reporter(&sender, &ctx))
-                .and_then(|d| content::install_update(&root, &plan, &settings, &d));
-            send(
-                &sender,
-                &ctx,
-                match result {
-                    Ok(i) => Event::Pack(PackEvent::Updated(Box::new(i))),
-                    Err(e) => Event::Failed(e),
-                },
-            );
-        });
     }
+
     pub(super) fn apply_pack(&mut self, event: PackEvent, settings: &Settings) {
         self.task = Task::Idle;
         match event {

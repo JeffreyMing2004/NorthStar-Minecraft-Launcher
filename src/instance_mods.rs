@@ -303,12 +303,19 @@ fn versions(ui: &mut Ui, app: &mut NsclApp) {
         });
 }
 
-fn plan(ui: &mut Ui, app: &mut NsclApp, editable: bool) {
+pub(crate) fn plan(ui: &mut Ui, app: &mut NsclApp, editable: bool) {
     let Some(plan) = app.service.content.plan.clone() else {
         return;
     };
     let busy = app.service.busy();
     let removal = matches!(plan, ContentPlan::Remove(_));
+    if let ContentPlan::Mod(plan) = &plan
+        && !plan.manual_files.is_empty()
+        && ui.button("补齐受限文件").clicked()
+    {
+        app.service.content.manual_required = plan.manual_files.clone();
+        app.service.content.show_manual = true;
+    }
     let mut back = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
@@ -409,6 +416,10 @@ fn plan(ui: &mut Ui, app: &mut NsclApp, editable: bool) {
             },
         ) {
             app.service.content_install(&app.settings, ui.ctx());
+        }
+        if ui.button("加入安装队列").clicked() {
+            app.service.content_enqueue(&app.settings);
+            app.tasks_open = true;
         }
     });
 }

@@ -1,4 +1,6 @@
 use super::*;
+#[path = "queue_tests.rs"]
+mod queue_tests;
 use crate::{
     instances,
     minecraft::{Downloader, InstalledVersion, LoaderKind, LoaderVersion, Source, SourceKind},

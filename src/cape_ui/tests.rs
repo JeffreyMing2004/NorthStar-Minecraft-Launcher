@@ -132,7 +132,7 @@ fn changing_accounts_discards_old_capes_and_late_worker_messages() {
             Event::Listed(Box::new(Err("old failure".into()))),
         ))
         .unwrap();
-    view.sync(&mut accounts, false, true, &Context::default());
+    view.sync(&mut accounts, false, false, true, &Context::default());
     assert!(view.entries.is_empty() && !view.pending && !view.loaded);
     assert!(view.status.is_empty());
     assert!(previous_cancel.load(Ordering::Relaxed));
@@ -164,7 +164,7 @@ fn failed_switch_keeps_last_confirmed_selection_and_texture_errors_keep_rows() {
             },
         ))
         .unwrap();
-    view.sync(&mut accounts, false, false, &Context::default());
+    view.sync(&mut accounts, false, false, false, &Context::default());
     assert!(!view.pending && view.entries.len() == 2);
     assert!(view.entries[0].cape.active && !view.entries[1].cape.active);
     assert_eq!(view.status, "网络不可用，请刷新");
@@ -210,4 +210,68 @@ fn confirmed_server_selection_updates_radios_and_reuses_matching_previews() {
     output.drop_without_applying_deltas();
     assert_eq!(choices.len(), 1);
     assert!(choices[0].1);
+}
+
+#[test]
+fn offline_cape_follows_the_littleskin_switch_without_network_work() {
+    let name = format!("Lc{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let mut accounts = AccountService::new();
+    accounts.list = Default::default();
+    accounts.list.add_offline(&name).unwrap();
+    let ctx = Context::default();
+    let mut view = CapeView::new();
+    view.sync(&mut accounts, false, false, true, &ctx);
+    assert!(view.offline.is_none());
+    assert!(!view.pending && !view.requested);
+    // 关闭开关后不应残留上次的离线披风
+    view.offline = Some(OfflineCape {
+        name: name.clone(),
+        pixels: None,
+        texture: None,
+    });
+    view.sync(&mut accounts, false, false, true, &ctx);
+    assert!(view.offline.is_none());
+
+    let mut view = CapeView::new();
+    view.sync(&mut accounts, false, true, false, &ctx);
+    assert!(view.offline.as_ref().is_some_and(|cape| cape.name == name));
+    assert!(!view.requested && !view.pending);
+}
+
+#[test]
+fn offline_cape_panel_shows_the_littleskin_preview_and_respects_the_switch() {
+    let (_root, mut app, ctx) = crate::service::tests::fixture();
+    app.account_tab = 2;
+    app.settings.online_mode = false;
+    app.settings.littleskin_skins = true;
+    app.accounts.list = Default::default();
+    app.accounts.list.add_offline("LocalPlayer").unwrap();
+    app.capes.offline = Some(OfflineCape {
+        name: "LocalPlayer".into(),
+        pixels: Some(image::RgbaImage::from_pixel(
+            64,
+            32,
+            image::Rgba([3, 4, 5, 255]),
+        )),
+        texture: None,
+    });
+    let output = ctx.run_ui(RawInput::default(), |ui| {
+        crate::pages::account(ui, &mut app)
+    });
+    crate::service::tests::text_rect(&output, "LittleSkin 披风");
+    crate::service::tests::text_rect(&output, "从 LittleSkin 刷新披风");
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+        egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default())));
+    output.drop_without_applying_deltas();
+    assert!(!app.capes.pending && !app.skin.pending);
+
+    app.settings.littleskin_skins = false;
+    let output = ctx.run_ui(RawInput::default(), |ui| {
+        crate::pages::account(ui, &mut app)
+    });
+    crate::service::tests::text_rect(
+        &output,
+        "已在「设置 → 下载与网络」关闭从 LittleSkin 读取皮肤，离线账号不显示披风。",
+    );
+    output.drop_without_applying_deltas();
 }

@@ -1,8 +1,8 @@
 use super::{Event, GameService, Settings, Task, reporter, send};
 use crate::{
     content::{
-        self, CompatibilityReport, ContentKind, ContentVersion, ModPlan, Modrinth, PackPlan,
-        Project, SearchPage, Target,
+        self, CompatibilityReport, ContentKind, ContentVersion, Modrinth, PackPlan, Project,
+        SearchPage, Target,
     },
     instances::Instance,
     minecraft::{Downloader, Result},
@@ -10,13 +10,7 @@ use crate::{
 };
 use std::path::PathBuf;
 
-#[derive(Clone)]
-pub enum ContentPlan {
-    Resource(content::ResourcePlan),
-    Mod(ModPlan),
-    Pack(PackPlan),
-    Remove(content::RemovalPlan),
-}
+pub use content::InstallPlan as ContentPlan;
 
 /// Which surface owns the resource browser.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -26,6 +20,8 @@ pub enum ContentMode {
     Download,
     /// The instance mod tab filters by that instance and installs into it.
     Instance,
+    /// Download page with a user-selected installation target.
+    DownloadInstance,
 }
 
 #[derive(Default)]
@@ -69,16 +65,20 @@ impl ContentState {
     fn accepts_plan(&self, plan: &ContentPlan) -> bool {
         match plan {
             ContentPlan::Resource(p) => {
-                self.mode == ContentMode::Instance
-                    && self.kind == p.kind
+                matches!(
+                    self.mode,
+                    ContentMode::Instance | ContentMode::DownloadInstance
+                ) && self.kind == p.kind
                     && self.target == p.target.instance.id
             }
             ContentPlan::Pack(_) => {
                 self.mode == ContentMode::Download && self.kind == ContentKind::Modpack
             }
             ContentPlan::Mod(plan) => {
-                self.mode == ContentMode::Instance
-                    && self.kind == ContentKind::Mod
+                matches!(
+                    self.mode,
+                    ContentMode::Instance | ContentMode::DownloadInstance
+                ) && self.kind == ContentKind::Mod
                     && self.target == plan.target.instance.id
             }
             ContentPlan::Remove(plan) => {
@@ -125,7 +125,12 @@ impl GameService {
 
     /// Point the browser at the download page: no instance, no loader filter.
     pub fn content_browse(&mut self, kind: ContentKind) {
-        if self.busy() || (self.content.kind == kind && self.content.mode == ContentMode::Download)
+        if self.busy()
+            || (self.content.kind == kind
+                && matches!(
+                    self.content.mode,
+                    ContentMode::Download | ContentMode::DownloadInstance
+                ))
         {
             return;
         }
@@ -149,7 +154,9 @@ impl GameService {
         let provider = self.content.provider;
         let target = match self.content.mode {
             ContentMode::Download => None,
-            ContentMode::Instance => match self.content_target(settings) {
+            ContentMode::Instance | ContentMode::DownloadInstance => match self
+                .content_target(settings)
+            {
                 Ok(target) if target.loader.is_some() || kind != ContentKind::Mod => Some(target),
                 Ok(_) => {
                     self.error=Some("请先在 Minecraft 下载页为目标游戏安装 Forge、Fabric 或 NeoForge，再选择对应实例。".into());
@@ -192,7 +199,11 @@ impl GameService {
 
     /// True when the browser filters by an instance instead of listing everything.
     fn content_targets_instance(&self) -> bool {
-        self.content.kind != ContentKind::Modpack && self.content.mode == ContentMode::Instance
+        self.content.kind != ContentKind::Modpack
+            && matches!(
+                self.content.mode,
+                ContentMode::Instance | ContentMode::DownloadInstance
+            )
     }
 
     pub fn content_versions(&mut self, project: Project, settings: &Settings, ctx: &egui::Context) {
@@ -248,7 +259,12 @@ impl GameService {
         if self.busy() {
             return;
         }
-        if self.content.kind == ContentKind::Mod && self.content.mode != ContentMode::Instance {
+        if self.content.kind == ContentKind::Mod
+            && !matches!(
+                self.content.mode,
+                ContentMode::Instance | ContentMode::DownloadInstance
+            )
+        {
             self.error = Some("请在版本管理中为具体实例安装模组，或直接下载模组文件。".into());
             return;
         }
@@ -317,41 +333,15 @@ impl GameService {
         let directory = store::settings_path()
             .with_file_name("downloads")
             .join("mods");
-        self.begin(Task::Content);
         self.content.downloaded = None;
-        let (settings, ctx, sender, cancel) = (
-            settings.clone(),
-            ctx.clone(),
-            self.sender.clone(),
-            self.cancel.clone(),
+        self.start_operation(
+            crate::download_tasks::Operation::DownloadMod {
+                version: Box::new(version),
+                directory,
+            },
+            settings,
+            ctx,
         );
-        std::thread::spawn(move || {
-            let cache = store::game_directory(&settings);
-            let result = Downloader::new(settings.source, cancel, reporter(&sender, &ctx))
-                .and_then(|d| {
-                    let api = Modrinth::new(d);
-                    api.check_project(&version.project_id, ContentKind::Mod)?;
-                    let fresh = api.version(&version.id)?;
-                    if fresh.project_id != version.project_id {
-                        return Err("资源项目 ID 已改变，请重新选择。".into());
-                    }
-                    if fresh.files.iter().any(|f| f.url.is_empty())
-                        && !content::manual_cached(&cache, &fresh)?
-                    {
-                        return Ok(ContentEvent::ManualRequired(vec![fresh]));
-                    }
-                    content::download_mod_with_cache(&directory, &cache, &fresh, &api.downloader)
-                        .map(ContentEvent::Downloaded)
-                });
-            send(
-                &sender,
-                &ctx,
-                match result {
-                    Ok(event) => Event::Content(event),
-                    Err(error) => Event::Failed(error),
-                },
-            );
-        });
     }
 
     pub fn content_drop_install(
@@ -371,7 +361,6 @@ impl GameService {
                 .to_string_lossy()
                 .into_owned(),
         );
-        self.progress.stage = "正在识别拖入的整合包".into();
         let (path, settings, ctx, sender, cancel) = (
             path.to_path_buf(),
             settings.clone(),
@@ -382,26 +371,12 @@ impl GameService {
         std::thread::spawn(move || {
             let root = store::game_directory(&settings);
             let result = Downloader::new(settings.source.clone(), cancel, reporter(&sender, &ctx))
-                .and_then(|d| {
-                    d.check_cancelled()?;
-                    let plan = content::inspect_pack_with_downloader(&root, &path, &d)?;
-                    d.check_cancelled()?;
-                    let instance = content::install_pack(&root, &plan, &settings, &d)?;
-                    Ok((
-                        instance,
-                        format!("整合包 {} 安装完成，可在开始页启动。", plan.name),
-                    ))
-                });
-            send(
-                &sender,
-                &ctx,
-                match result {
-                    Ok((instance, message)) => {
-                        Event::Content(ContentEvent::Installed(instance, message))
-                    }
-                    Err(error) => Event::Failed(error),
-                },
-            );
+                .and_then(|d| content::inspect_pack_with_downloader(&root, &path, &d));
+            let event = match result {
+                Ok(plan) => Event::PreparedImport(Box::new(plan), ctx.clone()),
+                Err(error) => Event::Failed(error),
+            };
+            send(&sender, &ctx, event);
         });
     }
 
@@ -425,85 +400,30 @@ impl GameService {
             self.error = Some("请先退出当前游戏，再安装模组或整合包。".into());
             return;
         }
-        let Some(plan) = self.content.plan.clone() else {
-            return;
-        };
+        if let Some(operation) = self.content_operation() {
+            self.start_operation(operation, settings, ctx);
+        }
+    }
+
+    fn content_operation(&mut self) -> Option<crate::download_tasks::Operation> {
+        let plan = self.content.plan.clone()?;
         if !self.content.accepts_plan(&plan) {
             self.error = Some("方案不属于当前页面或实例，请返回对应实例重新生成方案。".into());
-            return;
+            return None;
         }
-        let backup_before_change = self.content.backup_before_change;
-        if let ContentPlan::Pack(pack) = &plan {
-            self.begin_pack_import(pack.name.clone());
-        } else {
-            self.begin(Task::Content);
+        Some(crate::download_tasks::Operation::Content {
+            plan: Box::new(plan),
+            backup: self.content.backup_before_change,
+            pack_instance: format!("pack-{}", uuid::Uuid::new_v4().simple()),
+        })
+    }
+
+    pub fn content_enqueue(&mut self, settings: &Settings) {
+        if let Some(operation) = self.content_operation()
+            && self.enqueue_operation(operation, settings)
+        {
+            self.content.plan = None;
         }
-        let (settings, ctx, sender, cancel) = (
-            settings.clone(),
-            ctx.clone(),
-            self.sender.clone(),
-            self.cancel.clone(),
-        );
-        std::thread::spawn(move || {
-            let root = store::game_directory(&settings);
-            let result = Downloader::new(settings.source.clone(), cancel, reporter(&sender, &ctx))
-                .and_then(|d| {
-                    if backup_before_change {
-                        let instance = match &plan {
-                            ContentPlan::Mod(p) => Some(&p.target.instance),
-                            ContentPlan::Remove(p) => Some(&p.target.instance),
-                            ContentPlan::Resource(p) => Some(&p.target.instance),
-                            ContentPlan::Pack(_) => None,
-                        };
-                        if let Some(instance) = instance {
-                            crate::instances::backup::create(
-                                &root,
-                                instance,
-                                &crate::instances::backup::directory(&settings),
-                                crate::instances::backup::Scope::Instance,
-                                true,
-                                &d,
-                            )?;
-                        }
-                    }
-                    match plan {
-                        ContentPlan::Resource(p) => content::install_resource(&root, &p, &d)
-                            .map(|i| (i, "资源已安装，更新保留原启用状态。".into())),
-                        ContentPlan::Mod(plan) => {
-                            content::install_mods(&root, &plan, &d).map(|i| {
-                                (i, format!("{} 个模组及依赖安装完成。", plan.versions.len()))
-                            })
-                        }
-                        ContentPlan::Remove(plan) => {
-                            content::remove_mods(&root, &plan, &d).map(|i| {
-                                (
-                                    i,
-                                    format!(
-                                        "已卸载 {} 个模组，文件保留在本地回收目录。",
-                                        plan.entries.len()
-                                    ),
-                                )
-                            })
-                        }
-                        ContentPlan::Pack(plan) => {
-                            content::install_pack(&root, &plan, &settings, &d).map(|i| {
-                                (
-                                    i,
-                                    format!("整合包 {} 安装完成，可在开始页启动。", plan.name),
-                                )
-                            })
-                        }
-                    }
-                });
-            send(
-                &sender,
-                &ctx,
-                match result {
-                    Ok((i, message)) => Event::Content(ContentEvent::Installed(i, message)),
-                    Err(e) => Event::Failed(e),
-                },
-            );
-        });
     }
 
     pub fn content_manage(&mut self, settings: &Settings, ctx: &egui::Context, updates: bool) {
@@ -629,13 +549,26 @@ impl GameService {
     pub(super) fn apply_content(&mut self, event: ContentEvent, settings: &Settings) {
         self.task = Task::Idle;
         if self.cancel.load(std::sync::atomic::Ordering::Relaxed)
-            && !matches!(event, ContentEvent::Installed(..))
+            && !matches!(
+                event,
+                ContentEvent::Installed(..) | ContentEvent::Downloaded(_)
+            )
         {
             self.notice = "操作已取消。".into();
+            self.queue
+                .finish(crate::download_tasks::State::Cancelled, self.notice.clone());
             return;
         }
         match event {
             ContentEvent::ManualRequired(versions) => {
+                self.queue.finish(
+                    crate::download_tasks::State::Failed,
+                    "请补齐官方文件后重试此任务。".into(),
+                );
+                self.notice = "请补齐官方文件后，在任务中心重试。".into();
+                if self.pack_import.is_some() {
+                    self.error = Some(self.notice.clone());
+                }
                 self.content.manual_required = versions;
                 self.content.show_manual = true;
             }

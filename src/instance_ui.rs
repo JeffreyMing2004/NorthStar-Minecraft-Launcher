@@ -132,244 +132,265 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
         })
     .max(180.0);
     let width = ui.available_width();
-    let left_width = 252.0_f32.min(width * 0.32);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 16.0;
-        ui.allocate_ui_with_layout(
-            Vec2::new(left_width, height),
-            Layout::top_down(Align::Min),
-            |ui| {
-                egui::Frame::NONE
-                    .fill(theme::topbar_bg())
-                    .stroke(Stroke::new(1.0, theme::card_border()))
-                    .corner_radius(8)
-                    .inner_margin(12)
-                    .show(ui, |ui| {
-                        ui.set_width((left_width - 26.0).max(0.0));
-                        ui.set_min_height((height - 26.0).max(0.0));
-                        ui.spacing_mut().item_spacing.y = 10.0;
-                        let response = ui.add(
-                            egui::TextEdit::singleline(&mut app.instance_browser.search)
-                                .hint_text("搜索版本")
-                                .font(egui::FontId::proportional(13.0))
-                                .frame(input_frame())
-                                .desired_width(ui.available_width()),
-                        );
-                        input_focus(ui, &response);
-                        egui::CollapsingHeader::new("按分组筛选").show(ui, |ui| {
-                            let groups: std::collections::BTreeSet<_> = app
-                                .service
-                                .instances
-                                .iter()
-                                .map(|i| i.group.clone())
-                                .collect();
-                            egui::ComboBox::from_id_salt("instance-group-filter")
-                                .selected_text(
-                                    app.instance_browser
-                                        .group
-                                        .as_deref()
-                                        .map(|g| if g.is_empty() { "未分组" } else { g })
-                                        .unwrap_or("全部分组"),
-                                )
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(
-                                        &mut app.instance_browser.group,
-                                        None,
-                                        "全部分组",
-                                    );
-                                    for group in groups {
+    let stacked = width < 760.0;
+    let height = if stacked { height.max(440.0) } else { height };
+    let left_width = if stacked {
+        width
+    } else {
+        (width * 0.26).clamp(220.0, 268.0)
+    };
+    let list_height = if stacked { 280.0 } else { height };
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, height),
+        if stacked {
+            Layout::top_down(Align::Min)
+        } else {
+            Layout::left_to_right(Align::Min)
+        },
+        |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(24.0, 24.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(left_width, list_height),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    egui::Frame::NONE
+                        .fill(theme::topbar_bg())
+                        .stroke(Stroke::new(1.0, theme::card_border()))
+                        .corner_radius(8)
+                        .inner_margin(12)
+                        .show(ui, |ui| {
+                            ui.set_width((left_width - 26.0).max(0.0));
+                            ui.set_min_height((list_height - 26.0).max(0.0));
+                            ui.spacing_mut().item_spacing.y = 10.0;
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut app.instance_browser.search)
+                                    .hint_text("搜索版本")
+                                    .font(egui::FontId::proportional(13.0))
+                                    .frame(input_frame())
+                                    .desired_width(ui.available_width()),
+                            );
+                            input_focus(ui, &response);
+                            egui::CollapsingHeader::new("按分组筛选").show(ui, |ui| {
+                                let groups: std::collections::BTreeSet<_> = app
+                                    .service
+                                    .instances
+                                    .iter()
+                                    .map(|i| i.group.clone())
+                                    .collect();
+                                egui::ComboBox::from_id_salt("instance-group-filter")
+                                    .selected_text(
+                                        app.instance_browser
+                                            .group
+                                            .as_deref()
+                                            .map(|g| if g.is_empty() { "未分组" } else { g })
+                                            .unwrap_or("全部分组"),
+                                    )
+                                    .show_ui(ui, |ui| {
                                         ui.selectable_value(
                                             &mut app.instance_browser.group,
-                                            Some(group.clone()),
-                                            if group.is_empty() {
-                                                "未分组"
-                                            } else {
-                                                &group
-                                            },
+                                            None,
+                                            "全部分组",
+                                        );
+                                        for group in groups {
+                                            ui.selectable_value(
+                                                &mut app.instance_browser.group,
+                                                Some(group.clone()),
+                                                if group.is_empty() {
+                                                    "未分组"
+                                                } else {
+                                                    &group
+                                                },
+                                            );
+                                        }
+                                    });
+                            });
+                            egui::ComboBox::from_id_salt("instance-filter")
+                                .width(ui.available_width())
+                                .selected_text(filter_label(app.instance_browser.filter))
+                                .show_ui(ui, |ui| {
+                                    ui.spacing_mut().interact_size.y = 28.0;
+                                    ui.spacing_mut().button_padding = Vec2::new(8.0, 4.0);
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    for filter in [
+                                        Filter::All,
+                                        Filter::Packs,
+                                        Filter::Modded,
+                                        Filter::Vanilla,
+                                        Filter::Archived,
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut app.instance_browser.filter,
+                                            filter,
+                                            filter_label(filter),
                                         );
                                     }
                                 });
-                        });
-                        egui::ComboBox::from_id_salt("instance-filter")
-                            .width(ui.available_width())
-                            .selected_text(filter_label(app.instance_browser.filter))
-                            .show_ui(ui, |ui| {
-                                ui.spacing_mut().interact_size.y = 28.0;
-                                ui.spacing_mut().button_padding = Vec2::new(8.0, 4.0);
-                                ui.spacing_mut().item_spacing.y = 4.0;
-                                for filter in [
-                                    Filter::All,
-                                    Filter::Packs,
-                                    Filter::Modded,
-                                    Filter::Vanilla,
-                                    Filter::Archived,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut app.instance_browser.filter,
-                                        filter,
-                                        filter_label(filter),
-                                    );
-                                }
-                            });
-                        if app.instance_browser.filter == Filter::Archived
-                            && app.instance_browser.archived.is_none()
-                        {
-                            app.instance_browser.archived = Some(instances::archived(&root));
-                        }
-                        let query = app.instance_browser.search.trim().to_lowercase();
-                        let entries: Vec<(Option<String>, Instance)> =
-                            if app.instance_browser.filter == Filter::Archived {
-                                app.instance_browser
-                                    .archived
-                                    .as_deref()
-                                    .unwrap_or_default()
-                                    .iter()
-                                    .map(|(entry, instance)| {
-                                        (Some(entry.clone()), instance.clone())
-                                    })
-                                    .collect::<Vec<_>>()
-                            } else {
-                                app.service
-                                    .instances
-                                    .iter()
-                                    .filter(|i| matches_filter(app, i, app.instance_browser.filter))
-                                    .map(|i| (None, i.clone()))
-                                    .collect::<Vec<_>>()
+                            if app.instance_browser.filter == Filter::Archived
+                                && app.instance_browser.archived.is_none()
+                            {
+                                app.instance_browser.archived = Some(instances::archived(&root));
                             }
-                            .into_iter()
-                            .filter(|(_, i)| {
-                                app.instance_browser
-                                    .group
-                                    .as_ref()
-                                    .is_none_or(|g| g == &i.group)
-                                    && (query.is_empty()
-                                        || format!("{} {}", i.name, i.version_id)
-                                            .to_lowercase()
-                                            .contains(&query))
-                            })
-                            .collect();
-                        if !entries
-                            .iter()
-                            .any(|(_, i)| i.id == app.instance_browser.selected)
-                        {
-                            app.instance_browser.selected = entries
+                            let query = app.instance_browser.search.trim().to_lowercase();
+                            let entries: Vec<(Option<String>, Instance)> =
+                                if app.instance_browser.filter == Filter::Archived {
+                                    app.instance_browser
+                                        .archived
+                                        .as_deref()
+                                        .unwrap_or_default()
+                                        .iter()
+                                        .map(|(entry, instance)| {
+                                            (Some(entry.clone()), instance.clone())
+                                        })
+                                        .collect::<Vec<_>>()
+                                } else {
+                                    app.service
+                                        .instances
+                                        .iter()
+                                        .filter(|i| {
+                                            matches_filter(app, i, app.instance_browser.filter)
+                                        })
+                                        .map(|i| (None, i.clone()))
+                                        .collect::<Vec<_>>()
+                                }
+                                .into_iter()
+                                .filter(|(_, i)| {
+                                    app.instance_browser
+                                        .group
+                                        .as_ref()
+                                        .is_none_or(|g| g == &i.group)
+                                        && (query.is_empty()
+                                            || format!("{} {}", i.name, i.version_id)
+                                                .to_lowercase()
+                                                .contains(&query))
+                                })
+                                .collect();
+                            if !entries
                                 .iter()
-                                .find(|(_, i)| i.id == app.service.selected)
-                                .or_else(|| entries.first())
-                                .map(|(_, i)| i.id.clone())
-                                .unwrap_or_default();
-                        }
+                                .any(|(_, i)| i.id == app.instance_browser.selected)
+                            {
+                                app.instance_browser.selected = entries
+                                    .iter()
+                                    .find(|(_, i)| i.id == app.service.selected)
+                                    .or_else(|| entries.first())
+                                    .map(|(_, i)| i.id.clone())
+                                    .unwrap_or_default();
+                            }
+                            egui::ScrollArea::vertical()
+                                .id_salt("instance-browser-list")
+                                .max_height((list_height - 128.0).max(40.0))
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_width((left_width - 26.0).max(0.0));
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    for (archive, instance) in entries {
+                                        let icon_kind = icon_kind(app, &instance);
+                                        let meta = format!(
+                                            "{} · {}{}{}",
+                                            game_version(app, &instance),
+                                            kind(app, &instance),
+                                            if instance.pinned { " · 已固定" } else { "" },
+                                            if instance.group.is_empty() {
+                                                String::new()
+                                            } else {
+                                                format!(" · {}", instance.group)
+                                            }
+                                        );
+                                        if instance_row(
+                                            ui,
+                                            &instance,
+                                            &meta,
+                                            app.instance_browser.selected == instance.id,
+                                            app.service.selected == instance.id,
+                                            |ui, rect| {
+                                                app.instance_icons
+                                                    .get(
+                                                        ui.ctx(),
+                                                        &root,
+                                                        &instance,
+                                                        archive.as_deref(),
+                                                        icon_kind,
+                                                    )
+                                                    .paint(ui, rect);
+                                            },
+                                        ) {
+                                            app.instance_browser.selected = instance.id;
+                                        }
+                                    }
+                                    if app.instance_browser.selected.is_empty() {
+                                        app::hint(ui, "没有匹配的版本");
+                                    }
+                                });
+                        });
+                },
+            );
+            let right_width = if stacked {
+                width
+            } else {
+                width - left_width - 24.0
+            };
+            ui.allocate_ui_with_layout(
+                Vec2::new(right_width, height),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    theme::card(22).show(ui, |ui| {
+                        ui.set_width((right_width - 46.0).max(0.0));
+                        ui.set_min_height((height - 46.0).max(0.0));
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let selected = if app.instance_browser.filter == Filter::Archived {
+                            app.instance_browser
+                                .archived
+                                .as_deref()
+                                .unwrap_or_default()
+                                .iter()
+                                .find(|(_, i)| i.id == app.instance_browser.selected)
+                                .map(|(entry, i)| (Some(entry.clone()), i.clone()))
+                        } else {
+                            app.service
+                                .instances
+                                .iter()
+                                .find(|i| i.id == app.instance_browser.selected)
+                                .map(|i| (None, i.clone()))
+                        };
                         egui::ScrollArea::vertical()
-                            .id_salt("instance-browser-list")
-                            .max_height((height - 128.0).max(40.0))
+                            .id_salt((
+                                "instance-browser-details",
+                                &app.instance_browser.selected,
+                                app.instance_browser.tab as u8,
+                            ))
+                            .max_height((height - 106.0).max(60.0))
+                            .max_width((right_width - 46.0).max(0.0))
+                            .min_scrolled_height(0.0)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                ui.set_width((left_width - 26.0).max(0.0));
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                for (archive, instance) in entries {
-                                    let icon_kind = icon_kind(app, &instance);
-                                    let meta = format!(
-                                        "{} · {}{}{}",
-                                        game_version(app, &instance),
-                                        kind(app, &instance),
-                                        if instance.pinned { " · 已固定" } else { "" },
-                                        if instance.group.is_empty() {
-                                            String::new()
-                                        } else {
-                                            format!(" · {}", instance.group)
-                                        }
-                                    );
-                                    if instance_row(
-                                        ui,
-                                        &instance,
-                                        &meta,
-                                        app.instance_browser.selected == instance.id,
-                                        app.service.selected == instance.id,
-                                        |ui, rect| {
-                                            app.instance_icons
-                                                .get(
-                                                    ui.ctx(),
-                                                    &root,
-                                                    &instance,
-                                                    archive.as_deref(),
-                                                    icon_kind,
-                                                )
-                                                .paint(ui, rect);
-                                        },
-                                    ) {
-                                        app.instance_browser.selected = instance.id;
-                                    }
-                                }
-                                if app.instance_browser.selected.is_empty() {
-                                    app::hint(ui, "没有匹配的版本");
+                                ui.set_width((right_width - 46.0).max(0.0));
+                                ui.spacing_mut().item_spacing.y = 8.0;
+                                if let Some((archive, instance)) = &selected {
+                                    details(ui, app, &root, instance, archive.as_deref(), editable);
+                                } else {
+                                    app::hint(ui, "未选择版本");
                                 }
                             });
+                        ui.add_space(12.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(ui.available_width(), 48.0),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                launch_footer(
+                                    ui,
+                                    app,
+                                    &root,
+                                    selected
+                                        .as_ref()
+                                        .map(|(entry, instance)| (entry.as_deref(), instance)),
+                                    editable,
+                                );
+                            },
+                        );
                     });
-            },
-        );
-        let right_width = (width - left_width - 16.0).max(200.0);
-        ui.allocate_ui_with_layout(
-            Vec2::new(right_width, height),
-            Layout::top_down(Align::Min),
-            |ui| {
-                theme::card(22).show(ui, |ui| {
-                    ui.set_width((right_width - 46.0).max(0.0));
-                    ui.set_min_height((height - 46.0).max(0.0));
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let selected = if app.instance_browser.filter == Filter::Archived {
-                        app.instance_browser
-                            .archived
-                            .as_deref()
-                            .unwrap_or_default()
-                            .iter()
-                            .find(|(_, i)| i.id == app.instance_browser.selected)
-                            .map(|(entry, i)| (Some(entry.clone()), i.clone()))
-                    } else {
-                        app.service
-                            .instances
-                            .iter()
-                            .find(|i| i.id == app.instance_browser.selected)
-                            .map(|i| (None, i.clone()))
-                    };
-                    egui::ScrollArea::both()
-                        .id_salt((
-                            "instance-browser-details",
-                            &app.instance_browser.selected,
-                            app.instance_browser.tab as u8,
-                        ))
-                        .max_height((height - 106.0).max(60.0))
-                        .max_width((right_width - 46.0).max(0.0))
-                        .min_scrolled_height(0.0)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            ui.set_width((right_width - 46.0).max(0.0));
-                            ui.spacing_mut().item_spacing.y = 8.0;
-                            if let Some((archive, instance)) = &selected {
-                                details(ui, app, &root, instance, archive.as_deref(), editable);
-                            } else {
-                                app::hint(ui, "未选择版本");
-                            }
-                        });
-                    ui.add_space(12.0);
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(ui.available_width(), 48.0),
-                        Layout::right_to_left(Align::Center),
-                        |ui| {
-                            launch_footer(
-                                ui,
-                                app,
-                                &root,
-                                selected
-                                    .as_ref()
-                                    .map(|(entry, instance)| (entry.as_deref(), instance)),
-                                editable,
-                            );
-                        },
-                    );
-                });
-            },
-        );
-    });
+                },
+            );
+        },
+    );
     if !app.instance_status.is_empty() {
         ui.add_space(8.0);
         app::hint(ui, &app.instance_status);
@@ -775,6 +796,9 @@ fn details(
             app.service.backup_instance.clear();
             app.service.backup_snapshots.clear();
             app.instance_browser.backup = Some(crate::instance_backup::Dialog::new(instance));
+        }
+        if download_button(ui, "检查与修复", editable) {
+            app.service.check_health(instance, &app.settings, ui.ctx());
         }
         if instance.requires_isolation() && download_button(ui, "整合包升级与回退", editable)
         {

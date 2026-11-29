@@ -15,6 +15,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
     let can_retry =
         app.service.manifest_error.as_deref() == Some(error.as_str()) && !app.service.busy();
     let (mut retry, mut direct, mut settings) = (false, false, false);
+    let mut check_instance = None;
     let open = crate::accessibility::dialog(ctx, "操作未完成", 580.0, |ui| {
         if let Some(info) = &advice {
             app::heading(ui, info.title);
@@ -55,6 +56,17 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
         if ui.button("复制错误信息").clicked() {
             ctx.copy_text(error.clone());
         }
+        if let Some(id) = &app.service.failed_launch
+            && let Some(instance) = app.service.instances.iter().find(|i| &i.id == id)
+            && ui
+                .add_enabled(
+                    !app.service.busy() && app.service.game.is_none(),
+                    egui::Button::new("检查并修复此实例"),
+                )
+                .clicked()
+        {
+            check_instance = Some(instance.clone());
+        }
     });
     if settings {
         app.page = Page::Settings;
@@ -68,5 +80,10 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
             app.settings.source.proxy_mode = ProxyMode::Direct;
         }
         app.service.load_versions(&app.settings, ctx);
+    }
+    if let Some(instance) = check_instance {
+        app.service.error = None;
+        crate::accessibility::finish_dialog(ctx, "操作未完成");
+        app.service.check_health(&instance, &app.settings, ctx);
     }
 }

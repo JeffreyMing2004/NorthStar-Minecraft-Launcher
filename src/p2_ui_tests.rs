@@ -154,7 +154,14 @@ fn navigation_stays_visible_at_large_zoom_and_high_dpi_in_every_theme() {
                     scale,
                     reduced_motion: true,
                 };
-                for size in [Vec2::new(960.0, 640.0), Vec2::new(1200.0, 760.0)] {
+                for size in [
+                    Vec2::new(960.0, 640.0),
+                    Vec2::new(1040.0, 720.0),
+                    Vec2::new(1200.0, 760.0),
+                    Vec2::new(1280.0, 800.0),
+                    Vec2::new(1440.0, 900.0),
+                    Vec2::new(1600.0, 900.0),
+                ] {
                     for page in [
                         Page::Home,
                         Page::Settings,
@@ -169,6 +176,18 @@ fn navigation_stays_visible_at_large_zoom_and_high_dpi_in_every_theme() {
                         }
                         let output = shell_frame(&ctx, &mut app, size, dpi, vec![]);
                         let screen = Rect::from_min_size(Pos2::ZERO, size / scale);
+                        let brand = crate::service::tests::text_rect(
+                            &output,
+                            if screen.width() < 1480.0 {
+                                "NSCL"
+                            } else {
+                                "NorthStar Minecraft Launcher"
+                            },
+                        );
+                        let version = crate::service::tests::text_rect(
+                            &output,
+                            &format!("v{}", env!("CARGO_PKG_VERSION")),
+                        );
                         let mut previous = Rect::NOTHING;
                         for item in Page::ALL {
                             let rect = crate::service::tests::text_rect(&output, item.title());
@@ -178,6 +197,10 @@ fn navigation_stays_visible_at_large_zoom_and_high_dpi_in_every_theme() {
                                 item.title()
                             );
                             assert!(!previous.intersects(rect), "navigation labels overlap");
+                            assert!(
+                                !brand.intersects(rect) && !version.intersects(rect),
+                                "brand and navigation overlap at {size:?}, scale {scale}"
+                            );
                             previous = rect;
                         }
                         if page == Page::Settings {
@@ -194,6 +217,43 @@ fn navigation_stays_visible_at_large_zoom_and_high_dpi_in_every_theme() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn download_filters_and_task_center_wrap_without_overlapping_or_clipping() {
+    let (_root, mut app, ctx) = crate::service::tests::fixture();
+    app.page = Page::Downloads;
+    for width in [548.0, 720.0, 960.0, 1200.0, 1280.0] {
+        let size = Vec2::new(width, 800.0);
+        for _ in 0..2 {
+            shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
+        }
+        let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let mut controls = Vec::new();
+        for label in [
+            "Minecraft",
+            "整合包",
+            "Mod",
+            "下载任务中心",
+            "显示快照与历史版本",
+            "刷新列表",
+        ] {
+            let rect = crate::service::tests::text_rect(&output, label);
+            assert!(
+                screen.contains_rect(rect),
+                "{label} is clipped at width {width}: {rect:?}"
+            );
+            assert!(
+                controls.iter().all(|other: &Rect| !other.intersects(rect)),
+                "download controls overlap at width {width}"
+            );
+            controls.push(rect);
+        }
+        assert!(!app.service.busy());
+        assert!(!app.tasks_open);
+        output.drop_without_applying_deltas();
     }
 }
 

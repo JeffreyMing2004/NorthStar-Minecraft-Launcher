@@ -42,13 +42,21 @@ pub use manager::{
 pub use mods::{CompatibilityReport, ModPlan, check_instance, install_mods, plan_mod, plan_mods};
 pub use pack::{
     PackPlan, PackUpdatePlan, inspect_pack, inspect_pack_with_downloader, install_pack,
-    install_update, plan_pack, plan_update,
+    install_pack_with_id, install_update, plan_pack, plan_update,
 };
 pub use platform::{ContentKind, ContentVersion, Modrinth, Project, SearchPage, Target};
 
 use crate::minecraft::Result;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum InstallPlan {
+    Resource(ResourcePlan),
+    Mod(ModPlan),
+    Pack(PackPlan),
+    Remove(RemovalPlan),
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Registry {

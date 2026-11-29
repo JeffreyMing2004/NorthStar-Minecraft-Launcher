@@ -9,6 +9,7 @@ mod model;
 mod options;
 pub(crate) use migration::runtime_files;
 pub use options::LaunchOptions;
+pub mod health;
 pub mod preflight;
 mod process;
 pub mod session;

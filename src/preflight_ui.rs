@@ -44,7 +44,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
                         app.service.refresh(&app.settings);
                         app.service.pending_java_launch = Some(instance.id);
                         app.service.java_install_major = *major;
-                        app.service.install_java(ctx);
+                        app.service.install_java(&app.settings, ctx);
                     }
                     Err(e) => app.service.error = Some(e),
                 }

@@ -40,6 +40,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
     let editable = !app.service.busy() && app.service.game.is_none();
     let mut preview = None;
     let mut apply = false;
+    let mut enqueue = false;
     let open = crate::accessibility::dialog(ctx, "整合包版本与升级", 700.0, |ui| {
         app::heading(ui, &dialog.instance.name);
         ui.label(format!(
@@ -85,6 +86,12 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
                 .clicked()
             {
                 apply = true;
+            }
+            if ui
+                .add_enabled(editable, egui::Button::new("加入升级队列"))
+                .clicked()
+            {
+                enqueue = true;
             }
             if ui
                 .add_enabled(editable, egui::Button::new("返回版本选择"))
@@ -154,6 +161,18 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
     }
     if apply {
         app.service.pack_apply(&app.settings, ctx);
+    }
+    if enqueue
+        && let Some(plan) = app.service.pack_state.plan.clone()
+        && app.service.enqueue_operation(
+            crate::download_tasks::Operation::UpdatePack {
+                plan: Box::new(plan),
+            },
+            &app.settings,
+        )
+    {
+        app.service.pack_state.plan = None;
+        app.tasks_open = true;
     }
     if open {
         app.instance_browser.pack_update = Some(dialog);

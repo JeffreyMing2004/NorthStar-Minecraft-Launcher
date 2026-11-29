@@ -34,7 +34,7 @@ pub struct UpdateReport {
     pub available: Vec<UpdateCandidate>,
     pub warnings: Vec<String>,
 }
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct RemovalPlan {
     pub target: Target,
     pub entries: Vec<ManagedMod>,

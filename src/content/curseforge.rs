@@ -4,10 +4,55 @@ use super::{
 };
 use crate::minecraft::{Downloader, LoaderKind, ProxyMode, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{collections::BTreeMap, io::Read};
+use std::{collections::BTreeMap, io::Read, sync::OnceLock};
 
-// 申请成功后在此填入启动器的 CurseForge API Key。
-const API_KEY: &str = "";
+// CurseForge 的 API Key 由 build.rs 在编译期注入（见 build.rs），源码中不保存真实值。
+// 启动前设置同名环境变量可以在不重新编译的情况下临时覆盖。
+const BUILD_KEY: &str = match option_env!("NSCL_CURSEFORGE_API_KEY") {
+    Some(value) => value,
+    None => "",
+};
+const BUILD_BASE: &str = match option_env!("NSCL_CURSEFORGE_BASE_URL") {
+    Some(value) => value,
+    None => DEFAULT_BASE,
+};
+const KEY_ENV: &str = "NSCL_CURSEFORGE_API_KEY";
+const DEFAULT_BASE: &str = "https://api.curseforge.com/v1";
+
+/// 解析后的 CurseForge 接入配置。Key 为空表示当前产物没有启用这个来源。
+struct Credentials {
+    key: String,
+    base: String,
+}
+impl Credentials {
+    fn resolve() -> Self {
+        let key = clean(&std::env::var(KEY_ENV).unwrap_or_default())
+            .or_else(|| clean(BUILD_KEY))
+            .unwrap_or_default();
+        let base = clean(BUILD_BASE)
+            .map(|base| base.trim_end_matches('/').to_owned())
+            .filter(|base| base.starts_with("https://") || base.starts_with("http://"))
+            .unwrap_or_else(|| DEFAULT_BASE.to_owned());
+        Self { key, base }
+    }
+    /// 界面每帧都会判断可用性，因此只解析一次。
+    fn shared() -> &'static Self {
+        static SHARED: OnceLock<Credentials> = OnceLock::new();
+        SHARED.get_or_init(Self::resolve)
+    }
+}
+
+/// 去掉空白与包裹引号，拒绝控制字符和异常长度，避免发出必然被拒绝的请求。
+pub(super) fn clean(raw: &str) -> Option<String> {
+    let value = raw.trim().trim_matches('"').trim();
+    if value.is_empty() || value.len() > 512 {
+        return None;
+    }
+    if value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    Some(value.to_owned())
+}
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Provider {
@@ -19,7 +64,16 @@ impl Provider {
     pub fn available(self) -> bool {
         match self {
             Self::Modrinth => true,
-            Self::CurseForge => !API_KEY.trim().is_empty(),
+            Self::CurseForge => !Credentials::shared().key.is_empty(),
+        }
+    }
+    /// 不可用时给界面的说明；可用时返回 None。
+    pub fn unavailable_hint(self) -> Option<&'static str> {
+        match (self, self.available()) {
+            (Self::CurseForge, false) => {
+                Some("未配置 CurseForge API Key，当前可使用 Modrinth 或导入本地文件。")
+            }
+            _ => None,
         }
     }
     pub fn label(self) -> &'static str {
@@ -98,14 +152,14 @@ pub(super) struct CurseForge {
 }
 impl CurseForge {
     pub fn new(downloader: Downloader) -> Result<Self> {
-        let key = API_KEY.trim();
-        if key.is_empty() {
-            return Err("CurseForge 内容来源暂未启用，请先使用 Modrinth。".into());
+        let credentials = Credentials::shared();
+        if credentials.key.is_empty() {
+            return Err("未配置 CurseForge API Key，请改用 Modrinth 或导入本地文件。".into());
         }
         Self::configured(
             downloader,
-            key.into(),
-            "https://api.curseforge.com/v1".into(),
+            credentials.key.clone(),
+            credentials.base.clone(),
         )
     }
     #[cfg(test)]

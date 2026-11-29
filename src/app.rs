@@ -49,6 +49,7 @@ pub struct NsclApp {
     pub migration: crate::migration_ui::Dialog,
     pub manual_path: String,
     pub tasks_open: bool,
+    closing: bool,
     pub queue_version: String,
     pub shortcuts_help: bool,
     pub quick_start: Option<String>,
@@ -107,6 +108,7 @@ impl NsclApp {
             migration: Default::default(),
             manual_path: String::new(),
             tasks_open: false,
+            closing: false,
             queue_version: String::new(),
             shortcuts_help: false,
             quick_start: startup.instance,
@@ -189,6 +191,27 @@ impl NsclApp {
 impl eframe::App for NsclApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if ctx.input(|i| i.viewport().close_requested()) && self.service.work_pending() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.closing = true;
+            self.service.queue.enabled = false;
+            self.service.cancel();
+        }
+        if self.closing {
+            self.service.poll(&self.settings);
+            self.service.run_automatic_backup(&ctx);
+            self.service.resume_launch = None;
+            self.service.pending_java_launch = None;
+            if self.service.work_pending() {
+                ui.centered_and_justified(|ui| {
+                    ui.label("正在结束当前任务并保存状态，完成后退出……");
+                });
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            } else {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            return;
+        }
         self.accessibility(&ctx);
         self.updates.poll();
         if self.settings.check_updates && !self.updates.started {
@@ -254,11 +277,16 @@ impl eframe::App for NsclApp {
         if self.page != Page::Multiplayer {
             self.multiplayer.leave();
         }
-        self.skin
-            .sync(&mut self.accounts, self.settings.online_mode, &ctx);
+        self.skin.sync(
+            &mut self.accounts,
+            self.settings.online_mode,
+            self.settings.littleskin_skins,
+            &ctx,
+        );
         self.capes.sync(
             &mut self.accounts,
             self.settings.online_mode,
+            self.settings.littleskin_skins,
             self.page == Page::Account && self.account_tab == 2,
             &ctx,
         );
@@ -274,6 +302,7 @@ impl eframe::App for NsclApp {
         pages::instance_windows(&ctx, self);
         crate::instance_delete::show(&ctx, self);
         crate::instance_backup::show(&ctx, self);
+        crate::health_ui::show(&ctx, self);
         crate::preflight_ui::show(&ctx, self);
         crate::task_ui::show(&ctx, self);
         crate::manual_ui::show(&ctx, self);
@@ -299,6 +328,14 @@ impl eframe::App for NsclApp {
 }
 impl NsclApp {
     pub(crate) fn render_shell(&mut self, ui: &mut Ui, ctx: &Context) {
+        let compact = ctx.content_rect().width() < 1100.0;
+        let horizontal_margin = if ctx.content_rect().width() < 760.0 {
+            16
+        } else if compact {
+            24
+        } else {
+            36
+        };
         self.top_bar(ui, ctx);
         egui::Panel::bottom("footer")
             .exact_size(32.0)
@@ -356,16 +393,16 @@ impl NsclApp {
                 egui::Frame::default()
                     .fill(theme::window_bg())
                     .inner_margin(egui::Margin {
-                        left: 32,
-                        right: 32,
-                        top: 26,
-                        bottom: 24,
+                        left: horizontal_margin,
+                        right: horizontal_margin,
+                        top: if compact { 20 } else { 28 },
+                        bottom: if compact { 16 } else { 24 },
                     }),
             )
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if self.page == Page::Downloads {
-                    egui::ScrollArea::both()
+                    egui::ScrollArea::vertical()
                         .id_salt("downloads-viewport")
                         .auto_shrink([false, false])
                         .show(ui, |ui| pages::downloads(ui, self));
@@ -376,7 +413,7 @@ impl NsclApp {
                     return;
                 }
                 if self.page == Page::Instances {
-                    egui::ScrollArea::both()
+                    egui::ScrollArea::vertical()
                         .id_salt("instances-viewport")
                         .auto_shrink([false, false])
                         .show(ui, |ui| crate::instance_ui::show(ui, self));
@@ -510,9 +547,9 @@ impl NsclApp {
     }
 
     fn top_bar(&mut self, ui: &mut Ui, ctx: &Context) {
-        let stacked = ctx.content_rect().width() < 1000.0;
+        let stacked = ctx.content_rect().width() < 1100.0;
         egui::Panel::top("topbar")
-            .exact_size(if stacked { 118.0 } else { 76.0 })
+            .exact_size(if stacked { 126.0 } else { 80.0 })
             .show_separator_line(false)
             .frame(
                 egui::Frame::default()
@@ -522,12 +559,12 @@ impl NsclApp {
             .show(ui, |ui| {
                 let rect = ui.available_rect_before_wrap();
                 let header_bottom = if stacked {
-                    rect.top() + 56.0
+                    rect.top() + 60.0
                 } else {
                     rect.bottom()
                 };
                 let center = if stacked {
-                    egui::pos2(rect.center().x, rect.bottom() - 31.0)
+                    egui::pos2(rect.center().x, rect.bottom() - 33.0)
                 } else {
                     rect.center()
                 };
@@ -540,8 +577,8 @@ impl NsclApp {
                     ctx.send_viewport_cmd(ViewportCommand::StartDrag);
                 }
 
-                let use_short_name = rect.width() < 1320.0;
-                let brand_width = if use_short_name { 160.0 } else { 340.0 };
+                let use_short_name = rect.width() < 1480.0;
+                let brand_width = if use_short_name { 180.0 } else { 340.0 };
                 let mut brand = ui.new_child(
                     UiBuilder::new()
                         .max_rect(egui::Rect::from_two_pos(
@@ -554,35 +591,38 @@ impl NsclApp {
                     brand.available_size(),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
                         let (star_rect, _) =
                             ui.allocate_exact_size(Vec2::new(36.0, 36.0), egui::Sense::hover());
                         ui.painter()
                             .rect_filled(star_rect, 11.0, theme::nav_active_bg());
                         theme::star4(ui.painter(), star_rect.center(), 12.0, theme::accent());
-                        if use_short_name {
-                            ui.label(
-                                RichText::new("NSCL")
-                                    .size(16.0)
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(brand_width - 48.0, 40.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.y = 3.0;
+                                ui.label(
+                                    RichText::new(if use_short_name {
+                                        "NSCL"
+                                    } else {
+                                        "NorthStar Minecraft Launcher"
+                                    })
+                                    .size(if use_short_name { 16.0 } else { 13.0 })
                                     .color(theme::body_text())
                                     .family(theme::bold_family()),
-                            );
-                        } else {
-                            ui.label(
-                                RichText::new("NorthStar Minecraft Launcher")
-                                    .size(13.0)
-                                    .color(theme::body_text())
-                                    .family(theme::bold_family()),
-                            );
-                        }
-                        ui.label(
-                            RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                                .size(11.0)
-                                .color(theme::muted()),
+                                );
+                                ui.label(
+                                    RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                                        .size(11.0)
+                                        .color(theme::muted()),
+                                );
+                            },
                         );
                     },
                 );
 
-                let nav_width = 569.0_f32.min(rect.width() - 24.0);
+                let nav_width = 624.0_f32.min(rect.width() - 32.0);
                 let navigation_rect =
                     egui::Rect::from_center_size(center, Vec2::new(nav_width, 50.0));
                 ui.painter()

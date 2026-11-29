@@ -35,6 +35,9 @@ const CONTENT: &[&str] = &[
 ];
 const MAX_ENTRIES: usize = 200_000;
 
+mod policy;
+pub use policy::{Policy, create_automatic, prune_automatic, set_pinned};
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Scope {
     #[default]
@@ -60,10 +63,18 @@ impl Scope {
 pub struct Snapshot {
     pub id: String,
     pub created: u64,
+    #[serde(default)]
+    created_nanos: u32,
     pub instance: Instance,
     pub scope: Scope,
     pub bytes: u64,
     pub recovery: bool,
+    #[serde(default)]
+    pub automatic: bool,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub world: Option<String>,
     #[serde(default)]
     extra_roots: Vec<String>,
     source: PathBuf,
@@ -77,6 +88,9 @@ struct Entry {
 }
 impl Snapshot {
     fn roots(&self) -> Vec<String> {
+        if let Some(world) = &self.world {
+            return vec![format!("saves/{world}")];
+        }
         let mut roots = self.scope.roots();
         roots.extend(
             self.extra_roots
@@ -356,9 +370,85 @@ fn create_extra(
     additional: &[String],
     d: &Downloader,
 ) -> Result<Snapshot> {
+    create_selected(
+        root,
+        instance,
+        destination,
+        SnapshotOptions {
+            scope,
+            recovery,
+            ..Default::default()
+        },
+        additional,
+        d,
+    )
+}
+
+#[derive(Default)]
+struct SnapshotOptions {
+    scope: Scope,
+    recovery: bool,
+    automatic: bool,
+    world: Option<String>,
+}
+
+fn validate_world(world: &str) -> Result<()> {
+    safe_join(Path::new(""), world)?;
+    if world.is_empty() || world.contains('/') || world.contains('\\') {
+        return Err("存档名称必须是 saves 下的单个目录。".into());
+    }
+    Ok(())
+}
+
+pub fn create_world(
+    root: &Path,
+    instance: &Instance,
+    destination: &Path,
+    world: &str,
+    d: &Downloader,
+) -> Result<Snapshot> {
+    validate_world(world)?;
+    let path = checked(&instance.game_directory(root)?.join("saves").join(world))?;
+    if !path.is_dir() {
+        return Err("所选存档不存在，请刷新存档列表。".into());
+    }
+    create_selected(
+        root,
+        instance,
+        destination,
+        SnapshotOptions {
+            scope: Scope::Saves,
+            world: Some(world.into()),
+            ..Default::default()
+        },
+        &[],
+        d,
+    )
+}
+
+fn create_selected(
+    root: &Path,
+    instance: &Instance,
+    destination: &Path,
+    options: SnapshotOptions,
+    additional: &[String],
+    d: &Downloader,
+) -> Result<Snapshot> {
+    let SnapshotOptions {
+        scope,
+        recovery,
+        automatic,
+        world,
+    } = options;
+    if let Some(world) = &world {
+        validate_world(world)?;
+    }
     let from = source(root, instance)?;
     let extra_roots = content_roots(&from, scope, additional)?;
-    let mut roots = scope.roots();
+    let mut roots = world
+        .as_ref()
+        .map(|w| vec![format!("saves/{w}")])
+        .unwrap_or_else(|| scope.roots());
     roots.extend(extra_roots.clone());
     let destination = checked(destination)?;
     // The snapshot store must never be traversed as game content.
@@ -378,10 +468,17 @@ fn create_extra(
     let snapshot = Snapshot {
         id: format!("snapshot-{}", uuid::Uuid::new_v4().simple()),
         created: crate::accounts::now(),
+        created_nanos: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_nanos(),
         instance: instance.clone(),
         scope,
         bytes: entries.iter().map(|e| e.size).sum(),
         recovery,
+        automatic,
+        pinned: false,
+        world,
         extra_roots,
         source: from,
         entries,
@@ -406,6 +503,15 @@ fn load(destination: &Path, id: &str) -> Result<Snapshot> {
     s.instance.validate()?;
     if s.id != id || s.entries.len() > MAX_ENTRIES {
         return Err("备份清单不合法。".into());
+    }
+    if let Some(world) = &s.world {
+        validate_world(world)?;
+        if s.scope != Scope::Saves {
+            return Err("单世界备份范围不合法。".into());
+        }
+    }
+    if s.automatic && s.scope != Scope::Saves {
+        return Err("自动备份范围不合法。".into());
     }
     if s.extra_roots.len() > 512 || s.scope == Scope::Saves && !s.extra_roots.is_empty() {
         return Err("备份附加范围不合法。".into());
@@ -460,7 +566,12 @@ pub fn list(destination: &Path, instance: &Instance) -> Result<Vec<Snapshot>> {
             snapshots.push(snapshot);
         }
     }
-    snapshots.sort_by(|a, b| b.created.cmp(&a.created).then(b.id.cmp(&a.id)));
+    snapshots.sort_by(|a, b| {
+        b.created
+            .cmp(&a.created)
+            .then(b.created_nanos.cmp(&a.created_nanos))
+            .then(b.id.cmp(&a.id))
+    });
     Ok(snapshots)
 }
 
@@ -510,12 +621,16 @@ fn restore_inner(
     for p in snapshot.roots() {
         scan(&target, &p, &mut current, 0, d)?;
     }
-    create_extra(
+    create_selected(
         root,
         instance,
         destination,
-        snapshot.scope,
-        true,
+        SnapshotOptions {
+            scope: snapshot.scope,
+            recovery: true,
+            world: snapshot.world.clone(),
+            ..Default::default()
+        },
         &snapshot.roots(),
         d,
     )?;

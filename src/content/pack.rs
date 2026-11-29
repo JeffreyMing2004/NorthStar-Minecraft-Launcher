@@ -56,7 +56,7 @@ impl PackFile {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PackPlan {
     pub origin: Option<super::PackOrigin>,
     pub changelog: String,
@@ -73,6 +73,20 @@ pub struct PackPlan {
     overrides: BTreeMap<String, String>,
 }
 impl PackPlan {
+    /// Reload the cached archive before replaying a saved installation plan.
+    pub fn revalidate(&self, root: &Path, d: &Downloader) -> Result<Self> {
+        let mut current = inspect_pack_with_downloader(root, &self.archive, d)?;
+        if current.archive_hash != self.archive_hash
+            || current.minecraft != self.minecraft
+            || current.loader != self.loader
+        {
+            return Err("整合包在排队后发生变化，请重新预览。".into());
+        }
+        current.include_optional = self.include_optional;
+        current.origin = self.origin.clone();
+        current.changelog = self.changelog.clone();
+        Ok(current)
+    }
     pub fn download_count(&self) -> usize {
         self.index
             .files
@@ -106,7 +120,11 @@ fn pack_path(relative: &str) -> Result<()> {
         .to_ascii_lowercase();
     if matches!(
         first.as_str(),
-        "nscl-instance.json" | ".nscl-content.json" | ".nscl" | ".nscl-content.lock"
+        "nscl-instance.json"
+            | ".nscl-content.json"
+            | ".nscl"
+            | ".nscl-content.lock"
+            | ".nscl-install-receipt.json"
     ) {
         return Err("整合包不能覆盖启动器的实例配置或安装记录。".into());
     }
@@ -387,8 +405,55 @@ pub fn install_pack(
     settings: &Settings,
     downloader: &Downloader,
 ) -> Result<Instance> {
-    let prepared = prepare_pack(root, plan, settings, downloader)?;
-    let destination = files::safe_path(root, &format!("instances/{}", prepared.instance.id))?;
+    install_pack_with_id(
+        root,
+        plan,
+        settings,
+        downloader,
+        &format!("pack-{}", uuid::Uuid::new_v4().simple()),
+    )
+}
+
+pub fn install_pack_with_id(
+    root: &Path,
+    plan: &PackPlan,
+    settings: &Settings,
+    downloader: &Downloader,
+    id: &str,
+) -> Result<Instance> {
+    minecraft::validate_id(id)?;
+    if !id.starts_with("pack-") {
+        return Err("整合包实例标识无效。".into());
+    }
+    let destination = files::safe_path(root, &format!("instances/{id}"))?;
+    let receipt = serde_json::json!({"archive":plan.archive_hash.hashes,"optional":plan.include_optional,"origin":plan.origin});
+    if destination.exists() {
+        let saved: serde_json::Value = serde_json::from_slice(
+            &fs::read(files::safe_path(
+                &destination,
+                ".nscl-install-receipt.json",
+            )?)
+            .map_err(|_| "目标实例已存在，请重新检查安装任务。")?,
+        )
+        .map_err(|_| "安装完成记录损坏。")?;
+        if saved != receipt {
+            return Err("目标实例不属于此安装任务。".into());
+        }
+        return crate::instances::list(root)
+            .into_iter()
+            .find(|i| i.id == id)
+            .ok_or("已安装实例记录不完整，请先修复。".into());
+    }
+    let mut prepared = prepare_pack(root, plan, settings, downloader)?;
+    prepared.instance.id = id.into();
+    crate::store::write_json(
+        &prepared.payload.join("nscl-instance.json"),
+        &prepared.instance,
+    )?;
+    crate::store::write_json(
+        &prepared.payload.join(".nscl-install-receipt.json"),
+        &receipt,
+    )?;
     if destination.exists() {
         return Err("整合包实例目录已存在，请重试。".into());
     }

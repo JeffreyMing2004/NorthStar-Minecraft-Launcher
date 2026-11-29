@@ -1,4 +1,6 @@
 use super::*;
+#[path = "policy_tests.rs"]
+mod policy_tests;
 use std::sync::{Arc, atomic::AtomicBool};
 
 fn fixture(isolation: Isolation) -> (tempfile::TempDir, Instance, Downloader) {

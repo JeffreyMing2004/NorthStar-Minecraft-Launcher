@@ -1,8 +1,8 @@
 use crate::{account_service::AccountService, app, theme};
 use egui::{RichText, TextureHandle, TextureOptions, Ui, Vec2};
 use nscl::{
-    accounts::{AuthClient, Session, SystemVault},
-    skins::{Cape, SkinClient},
+    accounts::{AccountKind, AuthClient, Session, SystemVault},
+    skins::{Cape, SkinClient, cached_littleskin_cape, littleskin_cape},
 };
 use std::sync::{
     Arc,
@@ -24,6 +24,7 @@ enum Event {
         url: String,
         result: Result<image::RgbaImage, String>,
     },
+    LittleSkin(Result<image::RgbaImage, String>),
 }
 
 struct Entry {
@@ -33,8 +34,16 @@ struct Entry {
     error: Option<String>,
 }
 
+/// Offline accounts have no cape inventory; LittleSkin serves at most one equipped cape.
+struct OfflineCape {
+    name: String,
+    pixels: Option<image::RgbaImage>,
+    texture: Option<TextureHandle>,
+}
+
 pub struct CapeView {
     entries: Vec<Entry>,
+    offline: Option<OfflineCape>,
     account: Option<String>,
     generation: u64,
     requested: bool,
@@ -51,6 +60,7 @@ impl CapeView {
         let (sender, receiver) = mpsc::channel();
         Self {
             entries: Vec::new(),
+            offline: None,
             account: None,
             generation: 0,
             requested: false,
@@ -73,15 +83,22 @@ impl CapeView {
         &mut self,
         accounts: &mut AccountService,
         online: bool,
+        littleskin: bool,
         visible: bool,
         ctx: &egui::Context,
     ) {
-        let selected = accounts
-            .list
-            .current()
+        let current = accounts.list.current().cloned();
+        let selected = current
+            .as_ref()
             .filter(|a| online && a.is_online())
             .map(|a| a.id.clone());
-        if selected != self.account {
+        let offline = current
+            .as_ref()
+            .filter(|a| littleskin && a.kind == AccountKind::Offline)
+            .map(|a| a.name.clone());
+        if selected != self.account
+            || offline.as_deref() != self.offline.as_ref().map(|cape| cape.name.as_str())
+        {
             self.next_generation();
             self.account = selected;
             self.entries.clear();
@@ -89,6 +106,16 @@ impl CapeView {
             self.loaded = false;
             self.pending = false;
             self.status.clear();
+            self.offline = offline.map(|name| OfflineCape {
+                pixels: cached_littleskin_cape(&name),
+                name,
+                texture: None,
+            });
+            if let Some(cape) = &self.offline
+                && cape.pixels.is_some()
+            {
+                self.status = format!("已显示 LittleSkin 缓存披风（{}）。", cape.name);
+            }
         }
         while let Ok((generation, event)) = self.receiver.try_recv() {
             if generation != self.generation {
@@ -124,11 +151,55 @@ impl CapeView {
                         }
                     }
                 }
+                Event::LittleSkin(result) => {
+                    self.pending = false;
+                    let Some(cape) = &mut self.offline else {
+                        continue;
+                    };
+                    match result {
+                        Ok(pixels) => {
+                            self.status = format!(
+                                "已从 LittleSkin 加载「{}」的披风，游戏内显示需服务器使用相同皮肤站。",
+                                cape.name
+                            );
+                            cape.pixels = Some(pixels);
+                            cape.texture = None;
+                        }
+                        Err(error) => self.status = error,
+                    }
+                }
             }
         }
         if visible && self.account.is_some() && !self.requested && !accounts.pending {
             self.request(accounts, Command::Refresh, ctx);
         }
+        if visible
+            && self.account.is_none()
+            && self.offline.is_some()
+            && !self.requested
+            && !self.pending
+            && !accounts.pending
+        {
+            self.request_littleskin(ctx);
+        }
+    }
+
+    /// Reads the equipped LittleSkin cape of the current offline account.
+    fn request_littleskin(&mut self, ctx: &egui::Context) {
+        let Some(cape) = &self.offline else {
+            return;
+        };
+        let name = cape.name.clone();
+        if cape.pixels.is_none() {
+            self.status = format!("正在从 LittleSkin 读取「{name}」的披风……");
+        }
+        self.pending = true;
+        self.requested = true;
+        let (generation, sender, ctx) = (self.generation, self.sender.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = sender.send((generation, Event::LittleSkin(littleskin_cape(&name))));
+            ctx.request_repaint();
+        });
     }
 
     fn set_capes(&mut self, capes: Vec<Cape>, status: String) {
@@ -281,36 +352,8 @@ impl CapeView {
                     ui.horizontal(|ui| {
                         let (rect, _) =
                             ui.allocate_exact_size(Vec2::new(48.0, 76.8), egui::Sense::hover());
-                        ui.painter().rect_filled(rect, 4.0, theme::topbar_bg());
-                        if let Some(pixels) = &entry.pixels {
-                            let texture = entry.texture.get_or_insert_with(|| {
-                                ui.ctx().load_texture(
-                                    format!("cape-{}", entry.cape.id),
-                                    egui::ColorImage::from_rgba_unmultiplied(
-                                        [pixels.width() as usize, pixels.height() as usize],
-                                        pixels.as_raw(),
-                                    ),
-                                    TextureOptions::NEAREST,
-                                )
-                            });
-                            ui.painter().image(
-                                texture.id(),
-                                rect,
-                                egui::Rect::from_min_max(
-                                    egui::pos2(1.0 / 64.0, 1.0 / 32.0),
-                                    egui::pos2(11.0 / 64.0, 17.0 / 32.0),
-                                ),
-                                egui::Color32::WHITE,
-                            );
-                        } else {
-                            ui.painter().text(
-                                rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "披风",
-                                egui::FontId::proportional(12.0),
-                                theme::muted(),
-                            );
-                        }
+                        let key = format!("cape-{}", entry.cape.id);
+                        cape_preview(ui, rect, entry.pixels.as_ref(), &mut entry.texture, key);
                         ui.add_space(12.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if selection_radio(ui, entry.cape.active, editable, &entry.cape.name) {
@@ -383,21 +426,75 @@ fn selection_radio(ui: &mut Ui, selected: bool, editable: bool, name: &str) -> b
         && !selected
 }
 
+fn cape_preview(
+    ui: &mut Ui,
+    rect: egui::Rect,
+    pixels: Option<&image::RgbaImage>,
+    texture: &mut Option<TextureHandle>,
+    key: String,
+) {
+    ui.painter().rect_filled(rect, 4.0, theme::topbar_bg());
+    let Some(pixels) = pixels else {
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "披风",
+            egui::FontId::proportional(12.0),
+            theme::muted(),
+        );
+        return;
+    };
+    let texture = texture.get_or_insert_with(|| {
+        ui.ctx().load_texture(
+            key,
+            egui::ColorImage::from_rgba_unmultiplied(
+                [pixels.width() as usize, pixels.height() as usize],
+                pixels.as_raw(),
+            ),
+            TextureOptions::NEAREST,
+        )
+    });
+    ui.painter().image(
+        texture.id(),
+        rect,
+        egui::Rect::from_min_max(
+            egui::pos2(1.0 / 64.0, 1.0 / 32.0),
+            egui::pos2(11.0 / 64.0, 17.0 / 32.0),
+        ),
+        egui::Color32::WHITE,
+    );
+}
+
 pub fn controls(ui: &mut Ui, app: &mut app::NsclApp) {
     ui.label(RichText::new("账号披风").size(18.0).color(theme::heading()));
     ui.add_space(8.0);
+    let online =
+        app.settings.online_mode && app.accounts.list.current().is_some_and(|a| a.is_online());
+    if !online {
+        let offline = app
+            .accounts
+            .list
+            .current()
+            .filter(|a| a.kind == AccountKind::Offline)
+            .map(|a| a.name.clone());
+        if let Some(name) = offline {
+            littleskin_panel(ui, app, &name);
+            return;
+        }
+        app::hint(
+            ui,
+            "显示当前正版账号拥有的全部披风，点击行末的圆形选择框即可使用。",
+        );
+        ui.add_space(16.0);
+        app::body(ui, "请先选择 Microsoft 正版账号。");
+        return;
+    }
     app::hint(
         ui,
         "显示当前正版账号拥有的全部披风，点击行末的圆形选择框即可使用。",
     );
     ui.add_space(16.0);
-    let online =
-        app.settings.online_mode && app.accounts.list.current().is_some_and(|a| a.is_online());
-    let editable = online && !app.capes.pending && !app.accounts.pending && !app.skin.pending;
-    if !online {
-        app::body(ui, "请先选择 Microsoft 正版账号。");
-        return;
-    }
+    let editable = !app.capes.pending && !app.accounts.pending && !app.skin.pending;
     let mut command = None;
     theme::toolbar(ui, |ui| {
         if ui
@@ -420,6 +517,72 @@ pub fn controls(ui: &mut Ui, app: &mut app::NsclApp) {
     if let Some(command) = command {
         app.capes.request(&app.accounts, command, ui.ctx());
     }
+}
+
+/// Offline accounts have no Mojang profile, so their cape comes from LittleSkin by name.
+fn littleskin_panel(ui: &mut Ui, app: &mut app::NsclApp, name: &str) {
+    app::hint(
+        ui,
+        "离线账号没有正版披风列表，这里显示 LittleSkin 上该玩家的披风；游戏内显示需服务器安装 CustomSkinLoader 等皮肤站模组。",
+    );
+    ui.add_space(16.0);
+    let enabled = app.settings.littleskin_skins;
+    let editable = enabled && !app.capes.pending && !app.skin.pending;
+    theme::toolbar(ui, |ui| {
+        if ui
+            .add_enabled(editable, egui::Button::new("从 LittleSkin 刷新披风"))
+            .on_hover_text("按离线玩家名从 littleskin.cn 读取披风")
+            .clicked()
+        {
+            app.capes.request_littleskin(ui.ctx());
+        }
+        if app.capes.pending {
+            ui.spinner();
+        }
+        ui.label(
+            RichText::new(&app.capes.status)
+                .color(theme::muted())
+                .size(12.0),
+        );
+    });
+    ui.add_space(16.0);
+    if !enabled {
+        app::body(
+            ui,
+            "已在「设置 → 下载与网络」关闭从 LittleSkin 读取皮肤，离线账号不显示披风。",
+        );
+        return;
+    }
+    let Some(cape) = &mut app.capes.offline else {
+        return;
+    };
+    let pending = app.capes.pending;
+    theme::card(14).show(ui, |ui| {
+        ui.set_width((ui.available_width() - 2.0).max(0.0));
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(48.0, 76.8), egui::Sense::hover());
+            let key = format!("littleskin-cape-{}", cape.name);
+            cape_preview(ui, rect, cape.pixels.as_ref(), &mut cape.texture, key);
+            ui.add_space(12.0);
+            ui.vertical(|ui| {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("LittleSkin 披风")
+                        .color(theme::heading())
+                        .size(16.0),
+                );
+                ui.add_space(6.0);
+                let detail = if cape.pixels.is_some() {
+                    format!("{name} 在 LittleSkin 上装备的披风（只读）")
+                } else if pending {
+                    format!("{name}：正在读取 LittleSkin 披风……")
+                } else {
+                    format!("{name}：没有可显示的披风")
+                };
+                ui.label(RichText::new(detail).color(theme::muted()).size(12.0));
+            });
+        });
+    });
 }
 
 #[cfg(test)]

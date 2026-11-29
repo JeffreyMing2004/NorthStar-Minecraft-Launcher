@@ -12,13 +12,77 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ModPlan {
     pub manual_files: Vec<ContentVersion>,
     pub target: Target,
     pub versions: Vec<ContentVersion>,
     pub warnings: Vec<String>,
     previous: Registry,
+}
+
+impl ModPlan {
+    /// Accept preceding queue additions while keeping the approved versions fixed.
+    pub fn revalidate(&mut self, root: &Path) -> Result<()> {
+        let target = current_target(root, &self.target)?;
+        let current = registry(&target.instance.game_directory(root)?)?;
+        if current == self.previous {
+            return Ok(());
+        }
+        if current.pack != self.previous.pack
+            || current.pinned != self.previous.pinned
+            || current.pack_mods != self.previous.pack_mods
+        {
+            return Err("整合包或版本锁定设置已变化，请重新生成模组方案。".into());
+        }
+        for (id, old) in &self.previous.mods {
+            if current.mods.get(id) != Some(old) {
+                return Err("已有模组被修改或移除，请重新生成安装方案。".into());
+            }
+        }
+        let mut merged: BTreeMap<_, _> = current
+            .mods
+            .iter()
+            .filter(|(_, m)| m.enabled())
+            .map(|(id, m)| (id.clone(), m.version.clone()))
+            .collect();
+        for version in &self.versions {
+            if !self.previous.mods.contains_key(&version.project_id)
+                && current
+                    .mods
+                    .get(&version.project_id)
+                    .is_some_and(|m| m.version != *version || !m.enabled())
+            {
+                return Err("排队期间已安装其他版本或禁用了所需模组，请重新确认。".into());
+            }
+            if current
+                .mods
+                .get(&version.project_id)
+                .is_none_or(|m| m.enabled())
+            {
+                merged.insert(version.project_id.clone(), version.clone());
+            }
+        }
+        let mut names = BTreeSet::new();
+        for version in merged.values() {
+            target.check(version)?;
+            if !names.insert(
+                version
+                    .file(ContentKind::Mod)?
+                    .filename
+                    .to_ascii_lowercase(),
+            ) {
+                return Err("排队后的模组使用了相同文件名，请重新确认。".into());
+            }
+        }
+        let issues = dependency_issues(&merged);
+        if !issues.is_empty() {
+            return Err(issues.join("\n"));
+        }
+        self.previous = current;
+        self.target = target;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Default)]

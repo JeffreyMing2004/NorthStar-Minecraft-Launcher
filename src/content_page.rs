@@ -8,8 +8,7 @@ use crate::{
 };
 use egui::{Align, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, UiBuilder, Vec2};
 
-/// The download page browses Modrinth on its own: mods are saved as files and packs are
-/// installed as new instances, so nothing here depends on a selected instance.
+/// Browse content with an optional instance target for mod installation.
 pub fn show(ui: &mut Ui, app: &mut NsclApp) {
     let kind = if app.category == 1 {
         ContentKind::Modpack
@@ -17,11 +16,76 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
         ContentKind::Mod
     };
     app.service.content_browse(kind);
+    if kind == ContentKind::Mod {
+        install_target(ui, app);
+        if matches!(app.service.content.plan, Some(ContentPlan::Mod(_))) {
+            crate::instance_mods::plan(ui, app, app.service.game.is_none());
+            task_status(ui, app);
+            return;
+        }
+    }
     if app.service.content.project.is_some() {
         versions(ui, app, kind);
     } else {
         catalog(ui, app, kind);
     }
+}
+
+fn install_target(ui: &mut Ui, app: &mut NsclApp) {
+    use crate::service::content::ContentMode;
+    let previous = app.service.content.target.clone();
+    let mut selected = if app.service.content.mode == ContentMode::DownloadInstance {
+        previous.clone()
+    } else {
+        String::new()
+    };
+    let label = app
+        .service
+        .instances
+        .iter()
+        .find(|i| i.id == selected)
+        .map(|i| i.name.as_str())
+        .unwrap_or("仅下载文件");
+    ui.add_enabled_ui(!app.service.busy(), |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("安装目标");
+            egui::ComboBox::from_id_salt("download-install-target")
+                .selected_text(label)
+                .width(260.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut selected, String::new(), "仅下载文件");
+                    for instance in &app.service.instances {
+                        if app
+                            .service
+                            .installed
+                            .iter()
+                            .any(|v| v.id == instance.version_id && v.loader.is_some())
+                        {
+                            ui.selectable_value(&mut selected, instance.id.clone(), &instance.name);
+                        }
+                    }
+                });
+        });
+    });
+    if selected != previous {
+        let state = &mut app.service.content;
+        state.mode = if selected.is_empty() {
+            ContentMode::Download
+        } else {
+            ContentMode::DownloadInstance
+        };
+        state.target = selected;
+        state.results = Default::default();
+        state.searched = false;
+        state.project = None;
+        state.versions.clear();
+        state.plan = None;
+        state.backup_before_change = true;
+    }
+    if app.service.content.mode == ContentMode::DownloadInstance {
+        app::hint(ui, "按目标实例筛选兼容版本，安装前可检查依赖方案。");
+    }
+    ui.add_space(10.0);
 }
 
 fn catalog(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
@@ -71,7 +135,9 @@ fn catalog(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
                     app::hint(
                         ui,
                         match kind {
-                            ContentKind::Mod => "下载后的 JAR 可放入实例的 mods 目录；也可在实例模组页安装并管理依赖。",
+                            ContentKind::Mod => {
+                                "选择安装目标后，可按实例版本筛选并安装模组及依赖。"
+                            }
                             ContentKind::Modpack => "整合包会安装为独立实例。",
                             _ => "根据当前实例的 Minecraft 版本筛选，安装后在游戏内启用。",
                         },
@@ -183,8 +249,14 @@ fn versions(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
     ui.add_space(12.0);
     app::hint(
         ui,
-        if kind == ContentKind::Mod {
+        if kind == ContentKind::Mod
+            && app.service.content.mode == crate::service::content::ContentMode::Download
+        {
             "列出全部发布版本；下载后把 JAR 放入任意实例的 mods 目录，或在版本管理中按实例安装。"
+        } else if kind == ContentKind::Mod {
+            "选择与目标实例兼容的版本，确认依赖后安装。"
+        } else if kind != ContentKind::Modpack {
+            "选择与目标实例兼容的资源版本，安装后在游戏内启用。"
         } else {
             "选择发布版本，检查整合包要求后创建独立实例。"
         },
@@ -236,7 +308,10 @@ fn versions(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
                                     release,
                                     version.date_published.get(..10).unwrap_or("")
                                 ),
-                                if kind == ContentKind::Mod {
+                                if kind == ContentKind::Mod
+                                    && app.service.content.mode
+                                        == crate::service::content::ContentMode::Download
+                                {
                                     "下载"
                                 } else {
                                     "查看方案"
@@ -247,7 +322,10 @@ fn versions(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
                         })
                         .inner
                     {
-                        if kind == ContentKind::Mod {
+                        if kind == ContentKind::Mod
+                            && app.service.content.mode
+                                == crate::service::content::ContentMode::Download
+                        {
                             app.service
                                 .content_download(version.clone(), &app.settings, ui.ctx());
                         } else {
@@ -322,6 +400,10 @@ pub fn plan(ui: &mut Ui, app: &mut NsclApp) {
         if app::primary_button(ui, "安装整合包") {
             app.service.content_install_pack(&app.settings, ui.ctx());
         }
+        if ui.button("加入安装队列").clicked() {
+            app.service.content_enqueue(&app.settings);
+            app.tasks_open = true;
+        }
     });
     task_status(ui, app);
 }
@@ -349,9 +431,7 @@ pub fn provider(ui: &mut Ui, app: &mut NsclApp) {
                         )
                     })
                     .inner
-                    .on_disabled_hover_text(
-                        "此测试版尚未启用 CurseForge，请使用 Modrinth 或导入本地文件。",
-                    )
+                    .on_disabled_hover_text(source.unavailable_hint().unwrap_or_default())
                     .changed()
                 {
                     app.service.content.results = Default::default();
@@ -361,11 +441,8 @@ pub fn provider(ui: &mut Ui, app: &mut NsclApp) {
             }
         });
     });
-    if !crate::content::Provider::CurseForge.available() {
-        app::hint(
-            ui,
-            "CurseForge 尚未启用；当前可使用 Modrinth 和本地文件导入。",
-        );
+    if let Some(hint) = crate::content::Provider::CurseForge.unavailable_hint() {
+        app::hint(ui, hint);
     }
 }
 
@@ -404,6 +481,13 @@ pub fn resource_browser(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
             .clicked()
         {
             app.service.content.plan = None;
+        }
+        if ui
+            .add_enabled(!app.service.busy(), egui::Button::new("加入安装队列"))
+            .clicked()
+        {
+            app.service.content_enqueue(&app.settings);
+            app.tasks_open = true;
         }
         task_status(ui, app);
         return;

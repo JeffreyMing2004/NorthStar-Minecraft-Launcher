@@ -90,7 +90,7 @@ impl Model {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Skin {
     pub pixels: RgbaImage,
     pub model: Model,
@@ -396,6 +396,269 @@ impl SkinClient {
         checked(response)?;
         Ok(())
     }
+}
+
+/// LittleSkin exposes a Mojang-compatible Yggdrasil API for public skin lookup.
+/// Only the player name is sent; no launcher credentials ever reach this host.
+const LITTLESKIN_BASE: &str = "https://littleskin.cn";
+
+#[derive(Deserialize)]
+struct LittleskinEntry {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct LittleskinProfile {
+    id: String,
+    #[serde(default)]
+    properties: Vec<LittleskinProperty>,
+}
+
+#[derive(Deserialize)]
+struct LittleskinProperty {
+    name: String,
+    value: String,
+}
+
+#[derive(Deserialize)]
+struct LittleskinTextures {
+    #[serde(default)]
+    textures: std::collections::BTreeMap<String, LittleskinTexture>,
+}
+
+#[derive(Deserialize)]
+struct LittleskinTexture {
+    url: String,
+    #[serde(default)]
+    metadata: Option<LittleskinTextureMeta>,
+}
+
+#[derive(Deserialize)]
+struct LittleskinTextureMeta {
+    #[serde(default)]
+    model: String,
+}
+
+pub struct LittleskinClient {
+    client: Client,
+    base: String,
+}
+
+impl LittleskinClient {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            client: Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(25))
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(concat!("NSCL/", env!("CARGO_PKG_VERSION")))
+                .build()
+                .map_err(|_| "无法创建 LittleSkin 连接。")?,
+            base: LITTLESKIN_BASE.into(),
+        })
+    }
+
+    /// Looks the player up by name and downloads the skin currently bound to it.
+    pub fn fetch(&self, name: &str) -> Result<Skin> {
+        crate::minecraft::validate_player_name(name)?;
+        let id = self.identifier(name)?;
+        let textures = self.textures(&id)?;
+        let texture = textures
+            .textures
+            .get("SKIN")
+            .ok_or_else(|| "该玩家在 LittleSkin 上没有已上传的皮肤。".to_string())?;
+        let model = if texture
+            .metadata
+            .as_ref()
+            .is_some_and(|meta| meta.model.eq_ignore_ascii_case("slim"))
+        {
+            Model::Slim
+        } else {
+            Model::Classic
+        };
+        png(&self.texture(&texture.url)?, model)
+    }
+
+    /// Looks the player up by name and downloads the cape currently equipped on LittleSkin.
+    pub fn fetch_cape(&self, name: &str) -> Result<RgbaImage> {
+        crate::minecraft::validate_player_name(name)?;
+        let id = self.identifier(name)?;
+        let textures = self.textures(&id)?;
+        let cape = textures
+            .textures
+            .get("CAPE")
+            .ok_or_else(|| "该玩家在 LittleSkin 上没有披风。".to_string())?;
+        cape_png(&self.texture(&cape.url)?)
+    }
+
+    fn identifier(&self, name: &str) -> Result<String> {
+        let response = self
+            .client
+            .post(format!(
+                "{}/api/yggdrasil/api/profiles/minecraft",
+                self.base
+            ))
+            .json(&[name])
+            .send()
+            .map_err(|_| "连接 LittleSkin 失败，请检查网络。")?;
+        let entries: Vec<LittleskinEntry> = checked_littleskin(response)?
+            .json()
+            .map_err(|_| "LittleSkin 返回的玩家资料格式无效。")?;
+        entries
+            .into_iter()
+            .next()
+            .map(|entry| entry.id)
+            .ok_or_else(|| format!("LittleSkin 上未找到玩家「{name}」，将显示默认皮肤。"))
+    }
+
+    fn textures(&self, id: &str) -> Result<LittleskinTextures> {
+        use base64::Engine;
+        if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("LittleSkin 返回的玩家标识无效。".into());
+        }
+        let profile: LittleskinProfile = checked_littleskin(
+            self.client
+                .get(format!(
+                    "{}/api/yggdrasil/sessionserver/session/minecraft/profile/{id}",
+                    self.base
+                ))
+                .send()
+                .map_err(|_| "读取 LittleSkin 皮肤资料失败，请稍后重试。")?,
+        )?
+        .json()
+        .map_err(|_| "LittleSkin 皮肤资料格式无效。")?;
+        if profile.id != id {
+            return Err("LittleSkin 皮肤资料与玩家不一致。".into());
+        }
+        let property = profile
+            .properties
+            .iter()
+            .find(|property| property.name == "textures")
+            .ok_or_else(|| "该玩家在 LittleSkin 上没有已上传的皮肤。".to_string())?;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(property.value.trim().as_bytes())
+            .map_err(|_| "LittleSkin 皮肤资料编码无效。")?;
+        serde_json::from_slice(&decoded).map_err(|_| "LittleSkin 皮肤资料格式无效。".into())
+    }
+
+    fn texture(&self, address: &str) -> Result<Vec<u8>> {
+        let url = reqwest::Url::parse(address).map_err(|_| "LittleSkin 皮肤地址无效。")?;
+        #[cfg(test)]
+        let test_url = url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
+        #[cfg(not(test))]
+        let test_url = false;
+        if !test_url {
+            let host = url.host_str().unwrap_or_default();
+            let trusted = matches!(host, "littleskin.cn" | "textures.littleskin.cn");
+            if !trusted
+                || url.scheme() != "https"
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.port().is_some()
+            {
+                return Err("LittleSkin 皮肤地址不在受信任域名内。".into());
+            }
+        }
+        let response = self
+            .client
+            .get(url)
+            .send()
+            .map_err(|_| "下载 LittleSkin 皮肤失败，请稍后重试。")?;
+        let mut bytes = Vec::new();
+        checked_littleskin(response)?
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "读取 LittleSkin 皮肤失败。")?;
+        Ok(bytes)
+    }
+}
+
+fn checked_littleskin(response: Response) -> Result<Response> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    Err(match status.as_u16() {
+        404 | 204 => "LittleSkin 上没有这个玩家的皮肤。".into(),
+        429 => "LittleSkin 请求过于频繁，请稍后重试。".into(),
+        code => format!("LittleSkin 请求失败（HTTP {code}）。"),
+    })
+}
+
+fn littleskin_cache_path(name: &str) -> Result<std::path::PathBuf> {
+    crate::minecraft::validate_player_name(name)?;
+    let path = crate::store::settings_path()
+        .with_file_name("cache")
+        .join("littleskin")
+        .join(format!("{}.png", name.to_ascii_lowercase()));
+    for ancestor in path.ancestors() {
+        crate::instances::reject_link(ancestor)?;
+    }
+    Ok(path)
+}
+
+pub fn store_littleskin(name: &str, skin: &Skin) -> Result<()> {
+    let path = littleskin_cache_path(name)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    skin.pixels
+        .save(&path)
+        .map_err(|_| "无法缓存 LittleSkin 皮肤。")?;
+    std::fs::write(path.with_extension("model"), skin.model.key()).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn cached_littleskin(name: &str) -> Option<Skin> {
+    let path = littleskin_cache_path(name).ok()?;
+    if !path.exists() {
+        return None;
+    }
+    let model = if std::fs::read_to_string(path.with_extension("model"))
+        .ok()
+        .as_deref()
+        == Some("slim")
+    {
+        Model::Slim
+    } else {
+        Model::Classic
+    };
+    read(&path, model).ok().map(|(_, skin)| skin)
+}
+
+/// Fetches a player skin from LittleSkin and keeps a local copy for offline use.
+pub fn littleskin(name: &str) -> Result<Skin> {
+    let skin = LittleskinClient::new()?.fetch(name)?;
+    let _ = store_littleskin(name, &skin);
+    Ok(skin)
+}
+
+fn littleskin_cape_path(name: &str) -> Result<std::path::PathBuf> {
+    let path = littleskin_cache_path(name)?;
+    Ok(path.with_extension("cape.png"))
+}
+
+pub fn store_littleskin_cape(name: &str, pixels: &RgbaImage) -> Result<()> {
+    let path = littleskin_cape_path(name)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    pixels
+        .save(&path)
+        .map_err(|_| "无法缓存 LittleSkin 披风。".into())
+}
+
+pub fn cached_littleskin_cape(name: &str) -> Option<RgbaImage> {
+    let path = littleskin_cape_path(name).ok()?;
+    let bytes = std::fs::read(path).ok()?;
+    cape_png(&bytes).ok()
+}
+
+/// Fetches the equipped cape of a player from LittleSkin and keeps a local copy.
+pub fn littleskin_cape(name: &str) -> Result<RgbaImage> {
+    let pixels = LittleskinClient::new()?.fetch_cape(name)?;
+    let _ = store_littleskin_cape(name, &pixels);
+    Ok(pixels)
 }
 
 fn checked(response: Response) -> Result<Response> {

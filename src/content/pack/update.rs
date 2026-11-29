@@ -1,7 +1,7 @@
 use super::*;
 use crate::instances::{self, backup};
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PackUpdatePlan {
     pub instance: Instance,
     pub previous_version: String,

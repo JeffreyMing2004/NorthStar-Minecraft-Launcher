@@ -39,12 +39,12 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
         app::body(ui, &app.save_status);
     }
     ui.add_space(18.0);
-    egui::ScrollArea::both()
+    egui::ScrollArea::vertical()
         .id_salt("launcher-settings")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(20.0, 0.0);
-            if ui.available_width() >= 1040.0 {
+            ui.spacing_mut().item_spacing = Vec2::new(24.0, 0.0);
+            if ui.available_width() >= 1160.0 {
                 ui.columns(2, |columns| {
                     java(&mut columns[0], app);
                     columns[0].add_space(20.0);
@@ -93,25 +93,46 @@ fn java(ui: &mut Ui, app: &mut NsclApp) {
     section(ui, "Java 运行环境", theme::Icon::Java, |ui, width| {
         ui.checkbox(&mut app.settings.auto_java, "按游戏版本自动选择 Java");
         ui.add_space(10.0);
-        if !app.settings.auto_java {
-            ui.label("Java 可执行文件路径");
-            ui.add_space(10.0);
+        ui.label("Java 可执行文件路径");
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
             let edit = egui::TextEdit::singleline(&mut app.settings.java_path)
                 .font(FontId::proportional(14.0))
-                .hint_text("例如 C:\\Program Files\\Java\\bin\\javaw.exe")
+                .hint_text("选择或填写 java.exe / javaw.exe")
                 .frame(input_frame())
                 .margin(Vec2::new(14.0, 12.0))
-                .desired_width(width);
-            let response = ui.add_enabled(!app.settings.auto_java, edit);
+                .desired_width((width - 94.0).max(80.0));
+            let response = ui.add(edit);
             input_focus(ui, &response);
             if response.changed() {
+                app.settings.auto_java = false;
                 app.save_status.clear();
             }
-            ui.add_space(10.0);
-        }
+            if ui
+                .add_enabled(
+                    !app.service.java_busy,
+                    egui::Button::new("浏览…").min_size(Vec2::new(84.0, 0.0)),
+                )
+                .on_hover_text("选择 java.exe 或 javaw.exe，并立即检测版本")
+                .clicked()
+            {
+                match crate::file_picker::java() {
+                    Ok(Some(path)) => {
+                        app.settings.java_path = path.to_string_lossy().into_owned();
+                        app.settings.auto_java = false;
+                        app.save_status.clear();
+                        app.service
+                            .inspect_java(Some(app.settings.java_path.clone()), ui.ctx());
+                    }
+                    Ok(None) => {}
+                    Err(e) => app.save_status = e,
+                }
+            }
+        });
+        ui.add_space(10.0);
         app::hint(
             ui,
-            "默认按实例要求自动选择已安装的 Java 主版本和架构；关闭自动选择后可手动指定。",
+            "默认按实例要求自动选择已安装的 Java 主版本和架构；点击「浏览…」或直接输入路径即可自己添加任意 Java。",
         );
         ui.add_space(12.0);
         theme::toolbar(ui, |ui| {
@@ -172,7 +193,7 @@ fn java(ui: &mut Ui, app: &mut NsclApp) {
                 .add_enabled(!app.service.java_busy, egui::Button::new("下载并安装"))
                 .clicked()
             {
-                app.service.install_java(ui.ctx());
+                app.service.install_java(&app.settings, ui.ctx());
             }
             let required = app
                 .service
@@ -375,6 +396,16 @@ fn network(ui: &mut Ui, app: &mut NsclApp) {
         app::hint(
             ui,
             "直连仅影响游戏下载、加载器与 Modrinth 请求，不修改系统代理设置。",
+        );
+        ui.add_space(16.0);
+        ui.checkbox(
+            &mut app.settings.littleskin_skins,
+            "离线账号从 LittleSkin 读取皮肤",
+        );
+        ui.add_space(10.0);
+        app::hint(
+            ui,
+            "按玩家名向 littleskin.cn 查询已上传的皮肤，仅发送名字本身，不含任何账号凭据；关闭后离线账号显示本地预览或默认皮肤。",
         );
     });
 }

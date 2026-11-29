@@ -11,6 +11,7 @@ mod download_flow;
 mod error_ui;
 mod external_auth_ui;
 mod file_picker;
+mod health_ui;
 mod instance_backup;
 mod instance_delete;
 mod instance_export;
@@ -76,7 +77,7 @@ fn run_gui() -> Result<(), String> {
         .with_title("NorthStar Minecraft Launcher")
         .with_icon(window_icon::data())
         .with_taskbar(true)
-        .with_inner_size([1200.0, 760.0])
+        .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([960.0, 640.0])
         .with_decorations(false);
     let options = eframe::NativeOptions {

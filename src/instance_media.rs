@@ -293,6 +293,27 @@ pub fn show(ui: &mut egui::Ui, app: &mut NsclApp, instance: &Instance, screensho
                             if ui.button("打开世界目录").clicked() {
                                 open = Some(format!("saves/{}", world.folder));
                             }
+                            ui.horizontal_wrapped(|ui| {
+                                if ui
+                                    .add_enabled(
+                                        !app.service.busy() && app.service.game.is_none(),
+                                        egui::Button::new("备份此世界"),
+                                    )
+                                    .clicked()
+                                {
+                                    app.service.backup_action(
+                                        instance,
+                                        crate::service::backup::Action::World(world.folder.clone()),
+                                        &app.settings,
+                                        ui.ctx(),
+                                    );
+                                }
+                                if ui.button("查看备份与恢复").clicked() {
+                                    app.service.backup_snapshots.clear();
+                                    app.instance_browser.backup =
+                                        Some(crate::instance_backup::Dialog::new(instance));
+                                }
+                            });
                         });
                     }
                 });

@@ -8,18 +8,24 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
     }
     let width = ui.available_width();
-    let wide = width >= 800.0;
-    let height = ui.available_height().clamp(380.0, 560.0);
-    let total_height = if wide { height } else { height * 2.0 + 22.0 };
+    let wide = width >= 960.0;
+    let gap = 24.0;
+    let height = ui.available_height().clamp(520.0, 640.0);
+    let aside_height = if wide { height } else { 460.0 };
+    let total_height = if wide {
+        height
+    } else {
+        height + gap + aside_height
+    };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, total_height), Sense::hover());
-    let left_width = if wide { (width - 22.0) * 0.65 } else { width };
+    let left_width = if wide { (width - gap) * 0.64 } else { width };
     let launch_rect = Rect::from_min_size(rect.min, Vec2::new(left_width, height));
     let aside_rect = if wide {
-        Rect::from_min_max(Pos2::new(launch_rect.right() + 22.0, rect.top()), rect.max)
+        Rect::from_min_max(Pos2::new(launch_rect.right() + gap, rect.top()), rect.max)
     } else {
         Rect::from_min_size(
-            Pos2::new(rect.left(), launch_rect.bottom() + 22.0),
-            Vec2::new(width, height),
+            Pos2::new(rect.left(), launch_rect.bottom() + gap),
+            Vec2::new(width, aside_height),
         )
     };
     draw_card(ui, launch_rect);
@@ -116,8 +122,21 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
             app.remember_instance();
         }
     }
+    if app.service.busy() || !app.service.notice.is_empty() {
+        launch.add_space(16.0);
+        let status = if app.service.busy() {
+            &app.service.progress.stage
+        } else {
+            &app.service.notice
+        };
+        launch.add(
+            egui::Label::new(RichText::new(status).size(12.0).color(theme::hint())).truncate(),
+        );
+    }
+    // Leave room for a second action row when labels or the interface are enlarged.
+    let actions_top = (content.bottom() - 92.0).max(launch.cursor().top() + 24.0);
     let mut actions = launch.new_child(UiBuilder::new().max_rect(Rect::from_min_max(
-        Pos2::new(content.left(), content.bottom() - 46.0),
+        Pos2::new(content.left(), actions_top),
         content.max,
     )));
     if app.service.instances.is_empty() {
@@ -163,18 +182,6 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
             }
         });
     }
-    if app.service.busy() || !app.service.notice.is_empty() {
-        launch.add_space(12.0);
-        let status = if app.service.busy() {
-            &app.service.progress.stage
-        } else {
-            &app.service.notice
-        };
-        launch.add(
-            egui::Label::new(RichText::new(status).size(12.0).color(theme::hint())).truncate(),
-        );
-    }
-
     let content = aside_rect.shrink(24.0);
     let mut aside = ui.new_child(
         UiBuilder::new()
@@ -457,24 +464,19 @@ pub fn downloads(ui: &mut Ui, app: &mut NsclApp) {
             crate::content_page::plan(ui, app);
             return;
         }
-        ui.add_enabled_ui(!app.service.busy(), |ui| {
-            theme::toolbar(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = theme::TAB_GAP;
-                for (index, item) in CATEGORIES.iter().enumerate() {
+        theme::toolbar(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = theme::TAB_GAP;
+            for (index, item) in CATEGORIES.iter().enumerate() {
+                ui.add_enabled_ui(!app.service.busy(), |ui| {
                     if app::tab_button(ui, item, app.category == index) {
                         app.category = index;
                     }
-                }
-            });
+                });
+            }
+            if ui.button("下载任务中心").clicked() {
+                app.tasks_open = true;
+            }
         });
-        let toolbar = ui.min_rect();
-        let mut tasks = ui.new_child(UiBuilder::new().max_rect(egui::Rect::from_min_max(
-            egui::pos2(toolbar.right() - 120.0, toolbar.top()),
-            toolbar.right_top() + egui::vec2(0.0, 40.0),
-        )));
-        if tasks.button("下载任务中心").clicked() {
-            app.tasks_open = true;
-        }
         ui.add_space(18.0);
         ui.separator();
         if app.category == 0 {
@@ -556,10 +558,21 @@ pub fn instance_windows(ctx: &egui::Context, app: &mut NsclApp) {
                                 instance.java_path = override_java.then(String::new);
                             }
                             if let Some(path) = &mut instance.java_path {
-                                ui.add(
-                                    egui::TextEdit::singleline(path)
-                                        .hint_text("留空自动匹配 Java；否则填写可执行文件或安装目录"),
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(path)
+                                            .hint_text("留空自动匹配 Java；否则填写可执行文件或安装目录"),
+                                    );
+                                    if ui.button("浏览…").clicked() {
+                                        match crate::file_picker::java() {
+                                            Ok(Some(picked)) => {
+                                                *path = picked.to_string_lossy().into_owned();
+                                            }
+                                            Ok(None) => {}
+                                            Err(error) => app.service.error = Some(error),
+                                        }
+                                    }
+                                });
                                 egui::ComboBox::from_id_salt("instance-java")
                                     .selected_text("使用已检测的 Java……")
                                     .show_ui(ui, |ui| {
@@ -946,23 +959,23 @@ pub(crate) fn download_status_height(app: &NsclApp) -> f32 {
 
 fn minecraft_downloads(ui: &mut Ui, app: &mut NsclApp) {
     app.service.ensure_versions_loaded(&app.settings, ui.ctx());
-    let search_width = (ui.available_width() * 0.42).clamp(240.0, 400.0);
-    let refresh = ui
-        .horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 20.0;
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut app.service.search)
-                    .font(FontId::proportional(14.0))
-                    .frame(input_frame())
-                    .margin(Vec2::new(14.0, 10.0))
-                    .hint_text("搜索版本，例如 1.20.1")
-                    .desired_width(search_width),
-            );
-            input_focus(ui, &response);
-            ui.checkbox(&mut app.service.snapshots, "显示快照与历史版本");
-            download_button(ui, "刷新列表", !app.service.busy())
-        })
-        .inner;
+    let search_width = (ui.available_width() * 0.42)
+        .clamp(200.0, 420.0)
+        .min((ui.available_width() - 28.0).max(0.0));
+    let refresh = theme::toolbar(ui, |ui| {
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut app.service.search)
+                .font(FontId::proportional(14.0))
+                .frame(input_frame())
+                .margin(Vec2::new(14.0, 10.0))
+                .hint_text("搜索版本，例如 1.20.1")
+                .desired_width(search_width),
+        );
+        input_focus(ui, &response);
+        ui.checkbox(&mut app.service.snapshots, "显示快照与历史版本");
+        download_button(ui, "刷新列表", !app.service.busy())
+    })
+    .inner;
     if refresh {
         app.service.load_versions(&app.settings, ui.ctx());
     }
@@ -1134,7 +1147,8 @@ fn version_row(
 }
 
 pub(crate) fn download_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    ui.add_enabled_ui(enabled, |ui| {
+    // Add a single widget directly so wrapped toolbars keep the parent's row origin.
+    ui.add_enabled(enabled, |ui: &mut Ui| {
         app::styled_button(
             ui,
             RichText::new(label).size(13.0).color(theme::body_text()),
@@ -1147,7 +1161,6 @@ pub(crate) fn download_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
             },
         )
     })
-    .inner
     .clicked()
 }
 

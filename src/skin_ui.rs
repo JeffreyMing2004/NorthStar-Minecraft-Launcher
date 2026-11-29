@@ -41,7 +41,9 @@ impl SkinView {
             texture: None,
             path: String::new(),
             model: Model::Classic,
-            status: "默认 Steve；登录后自动显示账号皮肤，也可预览本地 PNG。".into(),
+            status:
+                "默认 Steve；登录后自动显示账号皮肤，离线账号会按玩家名自动读取 LittleSkin 皮肤。"
+                    .into(),
             pending: false,
             local: false,
             account: None,
@@ -52,7 +54,13 @@ impl SkinView {
             pitch: 0.12,
         }
     }
-    pub fn sync(&mut self, accounts: &mut AccountService, online: bool, ctx: &egui::Context) {
+    pub fn sync(
+        &mut self,
+        accounts: &mut AccountService,
+        online: bool,
+        littleskin: bool,
+        ctx: &egui::Context,
+    ) {
         let selected = accounts.list.current().map(|a| a.id.clone());
         if selected != self.account {
             self.account = selected;
@@ -69,8 +77,9 @@ impl SkinView {
                 .list
                 .current()
                 .filter(|a| a.kind == nscl::accounts::AccountKind::Offline)
+                .cloned()
             {
-                match skins::load_local(account) {
+                match skins::load_local(&account) {
                     Ok(Some(image)) => {
                         self.model = image.model;
                         self.image = image;
@@ -79,7 +88,22 @@ impl SkinView {
                             "离线账号预览皮肤；仅启动器内显示。游戏内显示需服务器或皮肤模组支持。"
                                 .into();
                     }
-                    Ok(None) => {}
+                    Ok(None) => {
+                        let cached = skins::cached_littleskin(&account.name);
+                        if let Some(image) = cached {
+                            self.model = image.model;
+                            self.image = image;
+                            self.status =
+                                format!("已显示 LittleSkin 缓存皮肤（{}）。", account.name);
+                        } else if !littleskin {
+                            self.status =
+                                "默认 Steve；可在「设置 → 下载与网络」开启从 LittleSkin 读取皮肤。"
+                                    .into();
+                        }
+                        if littleskin {
+                            self.littleskin(account.name.clone(), ctx);
+                        }
+                    }
                     Err(e) => self.status = e,
                 }
             }
@@ -198,6 +222,29 @@ impl SkinView {
                     }
                 }
                 Err(error)
+            });
+            let _ = sender.send((generation, result));
+            ctx.request_repaint();
+        });
+    }
+    /// Offline accounts have no Mojang profile, so their skin is read from LittleSkin by name.
+    fn littleskin(&mut self, name: String, ctx: &egui::Context) {
+        if self.pending {
+            return;
+        }
+        self.pending = true;
+        self.local = false;
+        self.status = format!("正在从 LittleSkin 读取「{name}」的皮肤……");
+        let (generation, sender, ctx) = (self.generation, self.sender.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let result = skins::littleskin(&name).map(|image| {
+                (
+                    image,
+                    None,
+                    format!(
+                        "已从 LittleSkin 加载「{name}」的皮肤，游戏内显示需服务器使用相同皮肤站。"
+                    ),
+                )
             });
             let _ = sender.send((generation, result));
             ctx.request_repaint();
@@ -462,6 +509,18 @@ fn form_controls(ui: &mut Ui, app: &mut NsclApp) {
                         Err(e) => app.skin.status = e,
                     }
                 }
+                if ui
+                    .add_enabled(
+                        app.settings.littleskin_skins && !app.skin.pending,
+                        egui::Button::new("从 LittleSkin 刷新"),
+                    )
+                    .on_hover_text(
+                        "按离线玩家名从 littleskin.cn 读取皮肤；可在「设置 → 下载与网络」关闭",
+                    )
+                    .clicked()
+                {
+                    app.skin.littleskin(account.name.clone(), ui.ctx());
+                }
             }
             if ui
                 .add_enabled(
@@ -621,6 +680,19 @@ mod tests {
     }
 
     #[test]
+    fn offline_account_skips_littleskin_when_the_setting_is_off() {
+        let name = format!("Off{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let mut view = SkinView::new();
+        let mut accounts = AccountService::new();
+        accounts.list = Default::default();
+        accounts.list.add_offline(&name).unwrap();
+        view.sync(&mut accounts, false, false, &egui::Context::default());
+        assert!(!view.pending);
+        assert!(!view.local);
+        assert!(view.status.contains("设置"), "{}", view.status);
+    }
+
+    #[test]
     fn late_skin_results_cannot_replace_a_new_account_preview() {
         let mut view = SkinView::new();
         let mut accounts = AccountService::new();
@@ -631,11 +703,11 @@ mod tests {
         view.sender
             .send((1, Ok((skins::default_skin(), None, "old account".into()))))
             .unwrap();
-        view.sync(&mut accounts, false, &egui::Context::default());
+        view.sync(&mut accounts, false, false, &egui::Context::default());
         assert!(view.pending);
         assert_eq!(view.status, "current operation");
         view.sender.send((2, Err("current result".into()))).unwrap();
-        view.sync(&mut accounts, false, &egui::Context::default());
+        view.sync(&mut accounts, false, false, &egui::Context::default());
         assert!(!view.pending);
         assert_eq!(view.status, "current result");
     }

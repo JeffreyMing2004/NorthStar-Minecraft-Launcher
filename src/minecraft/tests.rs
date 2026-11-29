@@ -1,4 +1,6 @@
 use super::{download::*, install::*, launch::*, model::*, *};
+#[path = "health_tests.rs"]
+mod health_tests;
 use serde_json::json;
 use sha1::{Digest, Sha1};
 use std::{

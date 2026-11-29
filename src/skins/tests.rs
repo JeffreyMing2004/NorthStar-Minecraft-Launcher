@@ -378,3 +378,233 @@ fn cape_png_and_profile_state_validation_reject_invalid_previews_and_selection()
     profile.capes[1].id = "first".into();
     assert!(profile.capes().is_err());
 }
+
+fn littleskin_payload(base: &str, texture: &str, model: &str) -> (String, String) {
+    use base64::Engine;
+    let id = "0123456789abcdef0123456789abcdef";
+    let payload = serde_json::json!({
+        "textures": { "SKIN": { "url": format!("{base}{texture}"), "metadata": { "model": model } } }
+    });
+    let value = base64::engine::general_purpose::STANDARD.encode(payload.to_string());
+    (
+        format!(r#"[{{"id":"{id}","name":"Notch"}}]"#),
+        serde_json::json!({
+            "id": id,
+            "name": "Notch",
+            "properties": [{ "name": "textures", "value": value }]
+        })
+        .to_string(),
+    )
+}
+
+#[test]
+fn littleskin_lookup_downloads_skin_and_applies_slim_model() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.server_addr());
+    let mut client = LittleskinClient::new().unwrap();
+    client.base = base.clone();
+    let (entries, profile) = littleskin_payload(&base, "/textures/abc", "slim");
+    let texture = bytes(64, 64);
+    let worker = std::thread::spawn(move || {
+        for path in [
+            "/api/yggdrasil/api/profiles/minecraft".to_string(),
+            "/api/yggdrasil/sessionserver/session/minecraft/profile/0123456789abcdef0123456789abcdef"
+                .to_string(),
+            "/textures/abc".to_string(),
+        ] {
+            let request = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            assert_eq!(request.url(), path);
+            let response = if path == "/textures/abc" {
+                tiny_http::Response::from_data(texture.clone())
+            } else if path.ends_with("/minecraft") {
+                tiny_http::Response::from_string(entries.clone())
+            } else {
+                tiny_http::Response::from_string(profile.clone())
+            };
+            request.respond(response).unwrap();
+        }
+    });
+    let skin = client.fetch("Notch").unwrap();
+    assert_eq!(skin.model, Model::Slim);
+    assert_eq!(skin.pixels.get_pixel(8, 8).0, [20, 60, 100, 255]);
+    worker.join().unwrap();
+}
+
+#[test]
+fn littleskin_reports_missing_players_and_rejects_untrusted_texture_hosts() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let mut client = LittleskinClient::new().unwrap();
+    client.base = format!("http://{}", server.server_addr());
+    let worker = std::thread::spawn(move || {
+        let request = server
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        request
+            .respond(tiny_http::Response::from_string("[]"))
+            .unwrap();
+    });
+    assert!(client.fetch("Nobody").unwrap_err().contains("未找到"));
+    worker.join().unwrap();
+
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.server_addr());
+    let mut client = LittleskinClient::new().unwrap();
+    client.base = base.clone();
+    let (entries, profile) =
+        littleskin_payload("https://textures.minecraft.net", "/skin.png", "classic");
+    let worker = std::thread::spawn(move || {
+        for body in [entries, profile] {
+            let request = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            request
+                .respond(tiny_http::Response::from_string(body))
+                .unwrap();
+        }
+    });
+    assert!(
+        client
+            .fetch("Notch")
+            .unwrap_err()
+            .contains("不在受信任域名内")
+    );
+    worker.join().unwrap();
+}
+
+#[test]
+fn littleskin_cache_keeps_pixels_and_model_for_offline_reuse() {
+    let name = format!("Ls{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let skin = Skin {
+        pixels: RgbaImage::from_pixel(64, 64, image::Rgba([9, 8, 7, 255])),
+        model: Model::Slim,
+    };
+    store_littleskin(&name, &skin).unwrap();
+    let cached = cached_littleskin(&name).unwrap();
+    assert_eq!(cached.model, Model::Slim);
+    assert_eq!(cached.pixels.get_pixel(20, 20).0, [9, 8, 7, 255]);
+    let path = littleskin_cache_path(&name).unwrap();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path.with_extension("model"));
+    assert!(cached_littleskin(&name).is_none());
+}
+
+#[test]
+#[ignore = "requires network access to littleskin.cn"]
+fn live_littleskin_lookup_returns_a_decodeable_skin() {
+    let skin = LittleskinClient::new().unwrap().fetch("Luxi").unwrap();
+    assert_eq!(skin.pixels.dimensions(), (64, 64));
+    assert!(matches!(skin.model, Model::Classic | Model::Slim));
+}
+
+fn littleskin_cape_profile(base: &str, texture: Option<&str>) -> (String, String) {
+    use base64::Engine;
+    let id = "0123456789abcdef0123456789abcdef";
+    let textures = match texture {
+        Some(texture) => serde_json::json!({ "CAPE": { "url": format!("{base}{texture}") } }),
+        None => serde_json::json!({ "SKIN": { "url": format!("{base}/textures/skin") } }),
+    };
+    let payload = serde_json::json!({ "textures": textures }).to_string();
+    let value = base64::engine::general_purpose::STANDARD.encode(payload);
+    (
+        format!(r#"[{{"id":"{id}","name":"Notch"}}]"#),
+        serde_json::json!({
+            "id": id,
+            "name": "Notch",
+            "properties": [{ "name": "textures", "value": value }]
+        })
+        .to_string(),
+    )
+}
+
+#[test]
+fn littleskin_cape_lookup_downloads_the_equipped_cape() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.server_addr());
+    let mut client = LittleskinClient::new().unwrap();
+    client.base = base.clone();
+    let (entries, profile) = littleskin_cape_profile(&base, Some("/textures/cape"));
+    let texture = image::RgbaImage::from_pixel(64, 32, image::Rgba([12, 34, 56, 255]));
+    let mut png = Vec::new();
+    texture
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let worker = std::thread::spawn(move || {
+        for path in [
+            "/api/yggdrasil/api/profiles/minecraft".to_string(),
+            "/api/yggdrasil/sessionserver/session/minecraft/profile/0123456789abcdef0123456789abcdef"
+                .to_string(),
+            "/textures/cape".to_string(),
+        ] {
+            let request = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            assert_eq!(request.url(), path);
+            let response = if path == "/textures/cape" {
+                tiny_http::Response::from_data(png.clone())
+            } else if path.ends_with("/minecraft") {
+                tiny_http::Response::from_string(entries.clone())
+            } else {
+                tiny_http::Response::from_string(profile.clone())
+            };
+            request.respond(response).unwrap();
+        }
+    });
+    let cape = client.fetch_cape("Notch").unwrap();
+    assert_eq!(cape.dimensions(), (64, 32));
+    assert_eq!(cape.get_pixel(10, 10).0, [12, 34, 56, 255]);
+    worker.join().unwrap();
+}
+
+#[test]
+fn littleskin_reports_players_without_a_cape() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.server_addr());
+    let mut client = LittleskinClient::new().unwrap();
+    client.base = base.clone();
+    let (entries, profile) = littleskin_cape_profile(&base, None);
+    let worker = std::thread::spawn(move || {
+        for body in [entries, profile] {
+            let request = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            request
+                .respond(tiny_http::Response::from_string(body))
+                .unwrap();
+        }
+    });
+    assert!(client.fetch_cape("Notch").unwrap_err().contains("没有披风"));
+    worker.join().unwrap();
+}
+
+#[test]
+fn littleskin_cape_cache_round_trips_and_rejects_bad_sizes() {
+    let name = format!("Lc{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let pixels = image::RgbaImage::from_pixel(64, 32, image::Rgba([1, 2, 3, 255]));
+    store_littleskin_cape(&name, &pixels).unwrap();
+    let cached = cached_littleskin_cape(&name).unwrap();
+    assert_eq!(cached.dimensions(), (64, 32));
+    assert_eq!(cached.get_pixel(5, 5).0, [1, 2, 3, 255]);
+    let path = littleskin_cape_path(&name).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert!(cached_littleskin_cape(&name).is_none());
+    // 尺寸不符合披风比例的文件不应被当作缓存
+    image::RgbaImage::from_pixel(64, 64, image::Rgba([9, 9, 9, 255]))
+        .save(&path)
+        .unwrap();
+    assert!(cached_littleskin_cape(&name).is_none());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+#[ignore = "requires network access to littleskin.cn"]
+fn live_littleskin_cape_lookup_returns_a_decodeable_cape() {
+    let cape = littleskin_cape("XiaoMing").unwrap();
+    assert_eq!(cape.dimensions(), (64, 32));
+}

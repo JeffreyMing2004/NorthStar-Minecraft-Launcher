@@ -102,6 +102,43 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
             }
         });
         ui.separator();
+        ui.add_enabled_ui(editable, |ui| {
+            ui.checkbox(
+                &mut app.settings.backup_policy.enabled,
+                "游戏退出后自动备份存档",
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label("每个实例保留份数");
+                ui.add(
+                    egui::DragValue::new(&mut app.settings.backup_policy.keep_count)
+                        .range(1..=1000),
+                );
+                ui.label("总容量 MiB");
+                ui.add(
+                    egui::DragValue::new(&mut app.settings.backup_policy.max_mib)
+                        .range(64..=1_048_576),
+                );
+            });
+            ui.label("保留规则仅清理自动备份。最新一份和已固定备份会保留，可能超过容量上限。");
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("保存自动备份设置").clicked() {
+                    if let Err(e) = app
+                        .settings
+                        .backup_policy
+                        .validate()
+                        .and_then(|()| store::save(&app.settings))
+                    {
+                        app.service.error = Some(e);
+                    } else {
+                        app.service.notice = "自动备份设置已保存，下次启动游戏时生效。".into();
+                    }
+                }
+                if ui.button("按规则清理自动备份").clicked() {
+                    action = Some(Action::Prune);
+                }
+            });
+        });
+        ui.separator();
         ui.label(format!(
             "已保留 {} 份备份；恢复点不会自动删除。",
             app.service.backup_snapshots.len()
@@ -112,6 +149,12 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
                 if app.service.backup_instance == dialog.instance.id {
                     for s in &app.service.backup_snapshots {
                         ui.horizontal_wrapped(|ui| {
+                            if let Some(world) = &s.world {
+                                ui.label(format!("世界 {world}"));
+                            }
+                            if s.automatic {
+                                ui.label("自动");
+                            }
                             let minutes = crate::accounts::now().saturating_sub(s.created) / 60;
                             ui.label(format!(
                                 "{}{} · {minutes} 分钟前 · {:.1} MiB",
@@ -124,6 +167,19 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
                                 .clicked()
                             {
                                 dialog.confirm = Some(s.id.clone());
+                            }
+                            if ui
+                                .add_enabled(
+                                    editable,
+                                    egui::Button::new(if s.pinned {
+                                        "取消固定"
+                                    } else {
+                                        "固定"
+                                    }),
+                                )
+                                .clicked()
+                            {
+                                action = Some(Action::Pin(s.id.clone(), !s.pinned));
                             }
                         });
                     }

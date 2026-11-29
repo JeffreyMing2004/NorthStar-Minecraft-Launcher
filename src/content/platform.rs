@@ -113,7 +113,7 @@ impl ContentVersion {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
     pub instance: Instance,
     pub minecraft: String,

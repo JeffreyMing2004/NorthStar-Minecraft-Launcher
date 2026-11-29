@@ -3,4 +3,6 @@
 *.local
 .env
 .env.*
+.curseforge-key
 /relay-data/
+/.workbuddy/

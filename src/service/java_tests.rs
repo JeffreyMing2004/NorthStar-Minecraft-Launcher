@@ -49,11 +49,19 @@ fn account_and_settings_ui_show_offline_accounts_and_automatic_controls() {
             },
         );
         output.textures_delta.clear();
-        for label in if account_page {
-            ["创建离线账号", "LocalPlayer", "当前账号"]
+        let labels: &[&str] = if account_page {
+            &["创建离线账号", "LocalPlayer", "当前账号"]
         } else {
-            ["按游戏版本自动选择 Java", "自动分配游戏内存", "保存设置"]
-        } {
+            &[
+                "按游戏版本自动选择 Java",
+                "Java 可执行文件路径",
+                "浏览…",
+                "自动分配游戏内存",
+                "离线账号从 LittleSkin 读取皮肤",
+                "保存设置",
+            ]
+        };
+        for &label in labels {
             let rect = super::tests::text_rect(&output, label);
             assert!(rect.max.x < 876.0, "{label}: {rect:?}");
         }

@@ -51,8 +51,14 @@ fn allowed_download(value: &str) -> bool {
         && url.password().is_none()
         && url.port().is_none()
 }
-fn client() -> Result<Client> {
-    Client::builder()
+fn client(proxy: crate::minecraft::ProxyMode) -> Result<Client> {
+    let builder = Client::builder();
+    let builder = if proxy == crate::minecraft::ProxyMode::Direct {
+        builder.no_proxy()
+    } else {
+        builder
+    };
+    builder
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(300))
         .user_agent(concat!("NSCL/", env!("CARGO_PKG_VERSION")))
@@ -258,7 +264,7 @@ fn install_at(
 ) -> Result<JavaRuntime> {
     downloader.check_cancelled()?;
     downloader.phase(&format!("查询 Eclipse Temurin Java {major}"), 0);
-    let client = client()?;
+    let client = client(downloader.source.proxy_mode)?;
     let package = package(major, &client, api)?;
     no_link(directory)?;
     fs::create_dir_all(directory).map_err(|e| e.to_string())?;
