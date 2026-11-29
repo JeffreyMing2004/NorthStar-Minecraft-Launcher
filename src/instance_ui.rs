@@ -27,6 +27,8 @@ pub enum DetailTab {
     Files,
     Worlds,
     Screenshots,
+    /// YSM 模型；只有实例装了模组时才出现在页签里。
+    Models,
 }
 
 #[derive(Default)]
@@ -86,6 +88,15 @@ fn kind(app: &NsclApp, instance: &Instance) -> &'static str {
 }
 
 pub fn show(ui: &mut Ui, app: &mut NsclApp) {
+    // 截图自检用：NSCL_PREVIEW_TAB=模型 直接打开对应页签，发布构建没有这段。
+    #[cfg(debug_assertions)]
+    if let Ok(tab) = std::env::var("NSCL_PREVIEW_TAB") {
+        app.instance_browser.tab = match tab.as_str() {
+            "模型" | "models" => DetailTab::Models,
+            "模组" | "mods" => DetailTab::Mods,
+            _ => app.instance_browser.tab,
+        };
+    }
     let root = crate::store::game_directory(&app.settings);
     if app.instance_browser.root.as_ref() != Some(&root) {
         app.instance_browser.root = Some(root.clone());
@@ -645,16 +656,25 @@ fn details(
         }
         return;
     }
-    theme::toolbar(ui, |ui| {
-        for (tab, label) in [
-            (DetailTab::Overview, "概览"),
-            (DetailTab::Mods, "模组"),
-            (DetailTab::ResourcePacks, "资源包"),
-            (DetailTab::Shaders, "光影"),
-            (DetailTab::Files, "文件"),
-            (DetailTab::Worlds, "存档"),
-            (DetailTab::Screenshots, "截图"),
-        ] {
+    // 「模型」页只有装了 YSM 才有意义，没装就别占位置。
+    let mut tabs = vec![(DetailTab::Overview, "概览"), (DetailTab::Mods, "模组")];
+    if instance
+        .game_directory(root)
+        .is_ok_and(|game_dir| app.ysm.has_models(&game_dir))
+    {
+        tabs.push((DetailTab::Models, "模型"));
+    }
+    tabs.extend([
+        (DetailTab::ResourcePacks, "资源"),
+        (DetailTab::Shaders, "光影"),
+        (DetailTab::Files, "文件"),
+        (DetailTab::Worlds, "存档"),
+        (DetailTab::Screenshots, "截图"),
+    ]);
+    // 页签多了一个，横向间距收窄一点，保证一行放得下。
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 12.0);
+        for (tab, label) in tabs {
             if app::tab_button(ui, label, app.instance_browser.tab == tab) {
                 app.instance_browser.tab = tab;
             }
@@ -671,6 +691,10 @@ fn details(
             instance,
             app.instance_browser.tab == DetailTab::Screenshots,
         );
+        return;
+    }
+    if app.instance_browser.tab == DetailTab::Models {
+        crate::ysm_ui::show(ui, app, instance);
         return;
     }
     if app.instance_browser.tab == DetailTab::Files {

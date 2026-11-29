@@ -21,6 +21,14 @@ impl Page {
         Page::Settings,
         Page::About,
     ];
+    /// 顶栏实际显示的页签。隐藏联机时少一项，入口挪到「更多」。
+    pub fn navigation(hide_multiplayer: bool) -> Vec<Page> {
+        Self::ALL
+            .iter()
+            .copied()
+            .filter(|page| !(hide_multiplayer && *page == Page::Multiplayer))
+            .collect()
+    }
     pub fn title(self) -> &'static str {
         match self {
             Page::Home => "开始",
@@ -82,6 +90,10 @@ pub struct NsclApp {
     pub archive_confirm: Option<crate::instances::Instance>,
     pub instance_status: String,
     pub multiplayer: crate::multiplayer_ui::MultiplayerPage,
+    /// 服主分发的 nscl-server.json；没有就是普通启动器。
+    pub server: Option<crate::server_profile::Loaded>,
+    pub server_error: Option<String>,
+    pub ysm: crate::ysm_ui::Viewer,
     pub(crate) toast: Option<Toast>,
     #[cfg(debug_assertions)]
     pub screenshot_pending: bool,
@@ -108,6 +120,23 @@ impl NsclApp {
         let startup = nscl::shortcuts::parse(std::env::args_os().skip(1)).unwrap_or_default();
         if let Some(root) = startup.root {
             settings.game_directory = root.to_string_lossy().into_owned();
+        }
+        // 服主的配置可能在程序目录，也可能在游戏目录；顺便把默认实例选上。
+        let (server, server_error) =
+            crate::server_profile::load(std::path::Path::new(&settings.game_directory));
+        if let Some(loaded) = &server
+            && settings.selected_instance.is_empty()
+        {
+            let wanted = loaded.profile.instance.trim();
+            if !wanted.is_empty() {
+                let root = crate::store::game_directory(&settings);
+                if let Some(found) = nscl::instances::list(&root)
+                    .into_iter()
+                    .find(|instance| instance.name == wanted || instance.id == wanted)
+                {
+                    settings.selected_instance = found.id;
+                }
+            }
         }
         let accounts = crate::account_service::AccountService::new();
         settings.online_mode = accounts.list.current().is_some_and(|a| a.uses_auth());
@@ -153,6 +182,9 @@ impl NsclApp {
             archive_confirm: None,
             instance_status: String::new(),
             multiplayer: crate::multiplayer_ui::MultiplayerPage::default(),
+            server,
+            server_error,
+            ysm: crate::ysm_ui::Viewer::default(),
             toast: None,
             #[cfg(debug_assertions)]
             screenshot_pending: std::env::var_os("NSCL_SCREENSHOT").is_some(),
@@ -161,6 +193,15 @@ impl NsclApp {
 }
 
 impl NsclApp {
+    /// 联机入口是否收起：设置里勾了，或服主的配置里写了。
+    pub fn multiplayer_hidden(&self) -> bool {
+        self.settings.hide_multiplayer
+            || self
+                .server
+                .as_ref()
+                .is_some_and(|loaded| loaded.profile.hide_multiplayer)
+    }
+
     /// 后台任务或运行中的游戏会挡住部分操作。这时控件仍可点击，只是给出明确提示，
     /// 而不是整片置灰让人以为界面卡死。返回 true 表示当前操作被拦下了。
     pub fn blocked(&mut self, ctx: &Context, action: &str) -> bool {
@@ -242,6 +283,7 @@ impl NsclApp {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Num0)) {
             self.settings.appearance.scale = 1.0;
         }
+        // 编号固定（用户记的是这一套），联机收起时 Ctrl+5 就不再生效。
         for (key, page) in [
             (egui::Key::Num1, Page::Home),
             (egui::Key::Num2, Page::Instances),
@@ -250,6 +292,9 @@ impl NsclApp {
             (egui::Key::Num5, Page::Multiplayer),
             (egui::Key::Num6, Page::Settings),
         ] {
+            if page == Page::Multiplayer && self.multiplayer_hidden() {
+                continue;
+            }
             if !modal
                 && !self.shortcuts_help
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, key))
@@ -260,7 +305,12 @@ impl NsclApp {
         theme::apply_appearance(ctx, &self.settings.appearance);
         if self.shortcuts_help {
             self.shortcuts_help = crate::accessibility::dialog(ctx, "键盘操作", 600.0, |ui| {
-                ui.label("Ctrl+1 开始 · Ctrl+2 实例 · Ctrl+3 账号 · Ctrl+4 下载 · Ctrl+5 联机 · Ctrl+6 设置");
+                let mut keys = vec!["Ctrl+1 开始", "Ctrl+2 实例", "Ctrl+3 账号", "Ctrl+4 下载"];
+                if !self.multiplayer_hidden() {
+                    keys.push("Ctrl+5 联机");
+                }
+                keys.push("Ctrl+6 设置");
+                ui.label(keys.join(" · "));
                 ui.label("Tab / Shift+Tab 移动焦点；Enter / 空格激活控件；Esc 关闭弹窗；Ctrl+0 恢复 100% 缩放；F1 显示/隐藏本窗口。");
             });
         }
@@ -441,14 +491,14 @@ impl NsclApp {
                         } else {
                             "就绪"
                         };
+                        let status = if self.multiplayer_hidden() {
+                            activity.to_owned()
+                        } else {
+                            format!("{activity}  ·  {}", self.multiplayer.status())
+                        };
                         ui.add(
                             egui::Label::new(
-                                RichText::new(format!(
-                                    "{activity}  ·  {}",
-                                    self.multiplayer.status()
-                                ))
-                                .size(11.0)
-                                .color(theme::footer_text()),
+                                RichText::new(status).size(11.0).color(theme::footer_text()),
                             )
                             .truncate(),
                         );
@@ -658,6 +708,18 @@ impl NsclApp {
 
                 let use_short_name = rect.width() < 1480.0;
                 let brand_width = if use_short_name { 180.0 } else { 340.0 };
+                // 服主配了名字就用它，没有再显示启动器自己的品牌。
+                let profile = self.server.as_ref().map(|loaded| &loaded.profile);
+                let brand_title = match profile.filter(|p| !p.name.trim().is_empty()) {
+                    Some(profile) => profile.name.trim().to_owned(),
+                    None if use_short_name => "NSCL".to_owned(),
+                    None => "NorthStar Minecraft Launcher".to_owned(),
+                };
+                let brand_sub = match profile.map(|p| p.tagline.trim()) {
+                    Some(tagline) if !tagline.is_empty() => tagline.to_owned(),
+                    _ => format!("v{}", env!("CARGO_PKG_VERSION")),
+                };
+                let brand_short = use_short_name && profile.is_none();
                 let mut brand = ui.new_child(
                     UiBuilder::new()
                         .max_rect(egui::Rect::from_two_pos(
@@ -681,27 +743,28 @@ impl NsclApp {
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
                                 ui.spacing_mut().item_spacing.y = 3.0;
-                                ui.label(
-                                    RichText::new(if use_short_name {
-                                        "NSCL"
-                                    } else {
-                                        "NorthStar Minecraft Launcher"
-                                    })
-                                    .size(if use_short_name { 16.0 } else { 13.0 })
-                                    .color(theme::body_text())
-                                    .family(theme::bold_family()),
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&brand_title)
+                                            .size(if brand_short { 16.0 } else { 13.0 })
+                                            .color(theme::body_text())
+                                            .family(theme::bold_family()),
+                                    )
+                                    .truncate(),
                                 );
-                                ui.label(
-                                    RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                                        .size(11.0)
-                                        .color(theme::muted()),
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&brand_sub).size(11.0).color(theme::muted()),
+                                    )
+                                    .truncate(),
                                 );
                             },
                         );
                     },
                 );
 
-                let nav_width = 624.0_f32.min(rect.width() - 32.0);
+                let navigation = Page::navigation(self.multiplayer_hidden());
+                let nav_width = (97.0 * navigation.len() as f32 + 41.0).min(rect.width() - 32.0);
                 let navigation_rect =
                     egui::Rect::from_center_size(center, Vec2::new(nav_width, 50.0));
                 ui.painter()
@@ -722,12 +785,12 @@ impl NsclApp {
                 );
                 nav.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(5.0, 0.0);
-                    for item in Page::ALL {
+                    for item in &navigation {
+                        let item = *item;
                         let active = self.page == item
                             || (self.page == Page::Instances && item == Page::Home);
-                        let response =
-                            navigation_button(ui, item, active, (nav_width - 41.0) / 6.0);
-                        if response.clicked() {
+                        let width = (nav_width - 41.0) / navigation.len() as f32;
+                        if navigation_button(ui, item, active, width).clicked() {
                             self.page = item;
                         }
                     }
@@ -904,7 +967,11 @@ pub fn styled_button(ui: &mut Ui, text: RichText, style: &ButtonStyle) -> egui::
         galley,
         theme::body_text(),
     );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    if ui.is_enabled() {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response.on_hover_cursor(egui::CursorIcon::NotAllowed)
+    }
 }
 
 pub fn badge_muted(ui: &mut Ui, text: &str) {
@@ -998,7 +1065,8 @@ pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
             },
             hover: theme::hover(),
             active: theme::hover(),
-            min_size: Vec2::new(104.0, theme::CONTROL_HEIGHT),
+            // 页签会越来越多，宽度按文字撑开、下限给窄一点；文字长的自己会被撑宽。
+            min_size: Vec2::new(72.0, theme::CONTROL_HEIGHT),
             stroke: selected.then_some(egui::Stroke::new(1.0, theme::badge_border())),
             ..Default::default()
         },

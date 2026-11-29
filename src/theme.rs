@@ -283,6 +283,7 @@ pub enum Icon {
     Memory,
     Network,
     Image,
+    Server,
 }
 
 pub fn icon(p: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
@@ -295,6 +296,20 @@ pub fn icon(p: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
         ));
     };
     match icon {
+        Icon::Server => {
+            // 三层机架：外框加两条分层线，右边点两个指示灯。
+            p.rect_stroke(
+                egui::Rect::from_min_max(point(0.14, 0.2), point(0.86, 0.8)),
+                2.0,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            line(&[(0.14, 0.4), (0.86, 0.4)]);
+            line(&[(0.14, 0.6), (0.86, 0.6)]);
+            for y in [0.3, 0.5, 0.7] {
+                p.circle_filled(point(0.72, y), rect.width() * 0.035, color);
+            }
+        }
         Icon::Network => {
             line(&[(0.5, 0.28), (0.5, 0.55), (0.2, 0.55), (0.2, 0.72)]);
             line(&[(0.5, 0.55), (0.8, 0.55), (0.8, 0.72)]);

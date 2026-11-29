@@ -30,6 +30,8 @@ pub struct Settings {
     /// Disabled this only stops the public lookup — no credentials are ever sent either way.
     pub littleskin_skins: bool,
     pub selected_instance: String,
+    /// 配给玩家的客户端建议打开：顶栏不再出现玩家之间的联机入口。
+    pub hide_multiplayer: bool,
     pub frpc_path: String,
     pub local_game_port: u16,
     pub backup_directory: String,
@@ -58,6 +60,7 @@ impl Default for Settings {
             online_mode: false,
             littleskin_skins: true,
             selected_instance: String::new(),
+            hide_multiplayer: false,
             frpc_path: String::new(),
             local_game_port: 25565,
             backup_directory: String::new(),

@@ -39,12 +39,15 @@ mod p2_ui_tests;
 mod pages;
 mod project_icons;
 mod renderer;
+mod server_profile;
 mod service;
 mod settings_ui;
 mod skin_ui;
 mod theme;
 mod update_service;
 mod window_icon;
+mod ysm;
+mod ysm_ui;
 use nscl::{accounts, content, instances, java, minecraft, store};
 
 use app::NsclApp;

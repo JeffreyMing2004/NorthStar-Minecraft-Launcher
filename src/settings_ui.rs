@@ -53,6 +53,8 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
                     banner(&mut columns[0], app);
                     memory(&mut columns[1], app);
                     columns[1].add_space(20.0);
+                    server(&mut columns[1], app);
+                    columns[1].add_space(20.0);
                     network(&mut columns[1], app);
                 });
             } else {
@@ -63,6 +65,8 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
                 directories(ui, app);
                 ui.add_space(20.0);
                 network(ui, app);
+                ui.add_space(20.0);
+                server(ui, app);
                 ui.add_space(20.0);
                 banner(ui, app);
             }
@@ -477,6 +481,80 @@ fn settings_input(ui: &mut Ui, label: &str, value: &mut String, width: f32) {
     );
     input_focus(ui, &response);
     ui.add_space(10.0);
+}
+
+/// 服务器客户端：把玩家之间的联机收起来，并读服主发的 nscl-server.json。
+fn server(ui: &mut Ui, app: &mut NsclApp) {
+    section(
+        ui,
+        "服务器客户端",
+        theme::Icon::Network,
+        |ui, _width| {
+            let forced = app
+                .server
+                .as_ref()
+                .is_some_and(|loaded| loaded.profile.hide_multiplayer);
+            ui.add_enabled(
+                !forced,
+                egui::Checkbox::new(&mut app.settings.hide_multiplayer, "收起顶栏的「联机」"),
+            );
+            ui.add_space(6.0);
+            if forced {
+                app::hint(ui, "服务器配置里已经要求收起，这一项不用再勾。");
+            } else {
+                app::hint(
+                    ui,
+                    "发给玩家的客户端建议勾上。联机还在，只是挪到「更多」里，免得玩家以为这是个联机工具。",
+                );
+            }
+            ui.add_space(14.0);
+            if let Some(loaded) = &app.server {
+                // 一长串绝对路径会把卡片撑乱，只说文件放在哪一层。
+                let beside_exe = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
+                    .is_some_and(|dir| loaded.path.parent() == Some(dir.as_path()));
+                app::body(
+                    ui,
+                    &format!(
+                        "正在用{}的 {}",
+                        if beside_exe {
+                            "程序目录"
+                        } else {
+                            "游戏目录"
+                        },
+                        crate::server_profile::FILE_NAME
+                    ),
+                );
+                ui.add_space(4.0);
+                app::hint(
+                    ui,
+                    &format!(
+                        "标题「{}」，公告 {} 条，链接 {} 条。",
+                        loaded.profile.title(),
+                        loaded.profile.announce.len(),
+                        loaded.profile.usable_links().len()
+                    ),
+                );
+            } else if let Some(error) = &app.server_error {
+                app::body(ui, error);
+                app::hint(ui, "改好这个文件再重启启动器。");
+            } else {
+                app::hint(ui, "没找到 nscl-server.json，现在按默认样子显示。");
+            }
+            ui.add_space(12.0);
+            if download_button(ui, "生成配置模板", true) {
+                let root = crate::store::game_directory(&app.settings);
+                match crate::server_profile::write_template(&root) {
+                    Ok(path) => {
+                        app.save_status =
+                            format!("模板已写到 {}，改完重启启动器生效。", path.display())
+                    }
+                    Err(error) => app.save_status = error,
+                }
+            }
+        },
+    );
 }
 
 /// 首页横幅个性化：内置插画 / 自定义图片 / 纯色背景，外加全局主题色。

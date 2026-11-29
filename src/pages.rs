@@ -45,6 +45,16 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
         app.banner.texture(),
         &hero_copy(app),
     );
+    // 服主配了公告就在横幅右上角挂一条，点进去看全部。
+    if let Some((title, date)) = app
+        .server
+        .as_ref()
+        .and_then(|loaded| loaded.profile.latest())
+        .map(|item| (item.title.clone(), item.date.clone()))
+        && announce_chip(ui, banner, &title, &date)
+    {
+        app.page = Page::About;
+    }
     let content = Rect::from_min_max(
         launch_rect.min + Vec2::new(28.0, banner_height + 24.0),
         launch_rect.max - Vec2::new(28.0, 24.0),
@@ -565,6 +575,61 @@ fn hero_text(p: &egui::Painter, rect: Rect, on_art: bool, hero: &Hero) {
         sub,
         width,
     );
+}
+
+/// 横幅右上角的公告条：一行放不下就截断，点击跳到「更多」。
+fn announce_chip(ui: &mut Ui, banner: Rect, title: &str, date: &str) -> bool {
+    let max_width = (banner.width() * 0.46).max(200.0);
+    let text_width = (max_width - 84.0).max(60.0);
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        title.to_owned(),
+        egui::FontId::proportional(12.5),
+        theme::on_accent(),
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: text_width,
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let galley = ui.painter().layout_job(job);
+    let width = (galley.size().x + 82.0).min(max_width);
+    let rect = Rect::from_min_size(
+        Pos2::new(banner.right() - 16.0 - width, banner.top() + 22.0),
+        Vec2::new(width, 28.0),
+    );
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with(egui::IdSalt::new("home-announce")),
+        Sense::click(),
+    );
+    let fill = if response.hovered() {
+        theme::accent_hover()
+    } else {
+        theme::accent()
+    };
+    ui.painter().rect_filled(rect, 14.0, fill);
+    ui.painter().text(
+        Pos2::new(rect.left() + 13.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        "公告",
+        egui::FontId::new(11.0, theme::bold_family()),
+        theme::on_accent().gamma_multiply(0.7),
+    );
+    let hover = if date.trim().is_empty() {
+        "在「更多」里看服务器公告".to_owned()
+    } else {
+        format!("{date} · 在「更多」里看服务器公告")
+    };
+    ui.painter().galley(
+        Pos2::new(rect.left() + 52.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        theme::on_accent(),
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(hover)
+        .clicked()
 }
 
 /// 单行绘制，超出宽度就截断加省略号。
@@ -1452,7 +1517,100 @@ pub(crate) fn input_focus(ui: &Ui, response: &egui::Response) {
     }
 }
 
+/// 「更多」里的服务器卡：服主发的 nscl-server.json 写了什么就显示什么。
+fn server_card(
+    ui: &mut Ui,
+    app: &mut NsclApp,
+    profile: &crate::server_profile::Profile,
+    path: &std::path::Path,
+) {
+    let width = ui.available_width();
+    theme::card(28).show(ui, |ui| {
+        ui.set_width(width - 58.0);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        theme::section_heading(ui, profile.title(), theme::Icon::Server);
+        let tagline = profile.tagline.trim();
+        if !tagline.is_empty() {
+            app::body(ui, tagline);
+            ui.add_space(14.0);
+        }
+        let announcements = profile.ordered_announcements();
+        if !announcements.is_empty() {
+            for item in announcements {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.label(
+                        RichText::new(&item.title)
+                            .size(14.0)
+                            .family(theme::bold_family())
+                            .color(theme::body_text()),
+                    );
+                    if !item.date.trim().is_empty() {
+                        ui.label(RichText::new(&item.date).size(11.0).color(theme::hint()));
+                    }
+                });
+                if !item.body.trim().is_empty() {
+                    ui.add_space(4.0);
+                    app::hint(ui, &item.body);
+                }
+                ui.add_space(12.0);
+            }
+        }
+        let links = profile.usable_links();
+        if !links.is_empty() {
+            theme::toolbar(ui, |ui| {
+                for link in links {
+                    if download_button(ui, &link.label, true)
+                        && let Err(error) = nscl::browser::open(link.url.trim())
+                    {
+                        app.service.error = Some(error);
+                    }
+                }
+            });
+            ui.add_space(10.0);
+        }
+        app::hint(ui, &format!("配置文件：{}", path.display()));
+    });
+}
+
+/// 联机入口收起后，从这里回去；不收起时不显示这张卡。
+fn multiplayer_card(ui: &mut Ui, app: &mut NsclApp) {
+    let width = ui.available_width();
+    theme::card(24).show(ui, |ui| {
+        ui.set_width(width - 50.0);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("局域网联机")
+                        .size(15.0)
+                        .family(theme::bold_family()),
+                );
+                ui.add_space(4.0);
+                app::hint(ui, "这个版本把玩家之间的联机收起来了，需要时从这里进。");
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if download_button(ui, "打开联机页", true) {
+                    app.page = Page::Multiplayer;
+                }
+            });
+        });
+    });
+}
+
 pub fn about(ui: &mut Ui, app: &mut NsclApp) {
+    if let Some((profile, path)) = app
+        .server
+        .as_ref()
+        .map(|loaded| (loaded.profile.clone(), loaded.path.clone()))
+    {
+        server_card(ui, app, &profile, &path);
+        ui.add_space(20.0);
+    }
+    if app.multiplayer_hidden() {
+        multiplayer_card(ui, app);
+        ui.add_space(20.0);
+    }
     page_card(ui, |ui| {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
@@ -1492,27 +1650,22 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
         }
         ui.add_space(theme::CONTROL_GAP);
         theme::toolbar(ui, |ui| {
-            if ui
-                .add_enabled(!app.updates.busy, egui::Button::new("检查更新"))
-                .clicked()
-            {
+            if download_button(ui, "检查更新", !app.updates.busy) {
                 app.updates.check(ui.ctx());
             }
-            if ui.button("打开 GitHub Releases ↗").clicked()
+            if download_button(ui, "打开发布页", true)
                 && let Err(error) = nscl::browser::open(nscl::updater::RELEASES_URL)
             {
                 app.updates.status = error;
             }
-            if ui
-                .add_enabled(
-                    !app.updates.busy && app.updates.available() && app.updates.ready.is_none(),
-                    egui::Button::new("下载更新"),
-                )
-                .clicked()
-            {
+            if download_button(
+                ui,
+                "下载更新",
+                !app.updates.busy && app.updates.available() && app.updates.ready.is_none(),
+            ) {
                 app.updates.download(ui.ctx());
             }
-            if app.updates.downloading && ui.button("取消更新下载").clicked() {
+            if download_button(ui, "取消下载", app.updates.downloading) {
                 app.updates.cancel();
             }
             if let Some(payload) = &app.updates.ready {
@@ -1521,10 +1674,7 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
                     && app.service.game.is_none()
                     && !app.accounts.pending
                     && !app.skin.pending;
-                if ui
-                    .add_enabled(can_restart, egui::Button::new("重启并更新"))
-                    .clicked()
-                {
+                if download_button(ui, "重启并更新", can_restart) {
                     match nscl::updater::restart_with_update(payload) {
                         Ok(()) => {
                             app.updates.busy = true;
@@ -1553,7 +1703,10 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
         }
         ui.add_space(20.0);
         egui::CollapsingHeader::new("功能概览").show(ui, |ui| {
-            app::body(ui, "原版、Forge、Fabric、NeoForge；微软正版与离线账号；Java 和内存自动分配；独立实例；Modrinth 模组与整合包；皮肤上传和 3D 预览。");
+            app::body(
+                ui,
+                "原版和三种加载器一键装好；拖进 mrpack 就能开玩；局域网联机不用自己开端口；服主可以发一份带公告的客户端。离线账号能拉 LittleSkin 皮肤，装了 YSM 的实例还能在启动器里看模型。",
+            );
         });
         ui.add_space(18.0);
         app::heading(ui, "设计参考与致谢");

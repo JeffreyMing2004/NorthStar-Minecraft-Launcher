@@ -138,6 +138,83 @@ fn shell_frame(
     ctx.run_ui(input, |ui| app.render_shell(ui, ctx))
 }
 
+fn has_text(output: &egui::FullOutput, label: &str) -> bool {
+    output.shapes.iter().any(
+        |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == label),
+    )
+}
+
+fn profile() -> crate::server_profile::Profile {
+    crate::server_profile::Profile {
+        name: "北极星服".into(),
+        tagline: "长期生存 · 客户端一键装好".into(),
+        instance: String::new(),
+        hide_multiplayer: false,
+        announce: vec![crate::server_profile::Announcement {
+            title: "周六双倍经验".into(),
+            body: "记得先校验客户端。".into(),
+            date: "周六".into(),
+            pinned: true,
+        }],
+        links: Vec::new(),
+    }
+}
+
+#[test]
+fn hiding_multiplayer_drops_the_tab_and_keeps_it_reachable_from_more() {
+    let (_root, mut app, ctx) = crate::service::tests::fixture();
+    app.accounts.list = Default::default();
+    app.page = Page::Home;
+    app.settings.hide_multiplayer = true;
+    let size = Vec2::new(1200.0, 800.0);
+    for _ in 0..2 {
+        shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
+    }
+    let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
+    assert!(!has_text(&output, "联机"), "顶栏不该再有联机页签");
+    output.drop_without_applying_deltas();
+
+    app.page = Page::About;
+    for _ in 0..2 {
+        shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
+    }
+    let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
+    crate::service::tests::text_rect(&output, "局域网联机");
+    crate::service::tests::text_rect(&output, "打开联机页");
+    output.drop_without_applying_deltas();
+}
+
+#[test]
+fn server_profile_renames_the_launcher_and_shows_announcements() {
+    let (_root, mut app, ctx) = crate::service::tests::fixture();
+    app.accounts.list = Default::default();
+    app.server = Some(crate::server_profile::Loaded {
+        profile: profile(),
+        path: std::path::PathBuf::from("C:/game/nscl-server.json"),
+    });
+    app.page = Page::About;
+    let size = Vec2::new(1200.0, 800.0);
+    for _ in 0..2 {
+        shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
+    }
+    let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
+    crate::service::tests::text_rect(&output, "北极星服");
+    crate::service::tests::text_rect(&output, "周六双倍经验");
+    assert!(has_text(&output, "联机"), "没配隐藏时顶栏照常有联机");
+    assert!(!has_text(&output, "局域网联机"), "没隐藏就不放联机卡");
+    output.drop_without_applying_deltas();
+
+    // 配置里写了隐藏，顶栏也跟着收
+    app.server.as_mut().unwrap().profile.hide_multiplayer = true;
+    app.page = Page::Home;
+    for _ in 0..2 {
+        shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
+    }
+    let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
+    assert!(!has_text(&output, "联机"));
+    output.drop_without_applying_deltas();
+}
+
 #[test]
 fn navigation_stays_visible_at_large_zoom_and_high_dpi_in_every_theme() {
     for choice in [
