@@ -38,7 +38,12 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
         140.0
     };
     let banner = Rect::from_min_size(launch_rect.min, Vec2::new(left_width, banner_height));
-    landscape(ui.painter(), banner);
+    landscape(
+        ui.painter(),
+        banner,
+        &app.settings.appearance.banner,
+        app.banner.texture(),
+    );
     let content = Rect::from_min_max(
         launch_rect.min + Vec2::new(28.0, banner_height + 24.0),
         launch_rect.max - Vec2::new(28.0, 24.0),
@@ -309,9 +314,55 @@ fn glow(p: &egui::Painter, clip: Rect, center: Pos2, radius: Vec2, color: Color3
     p.with_clip_rect(clip).add(egui::Shape::mesh(mesh));
 }
 
-fn landscape(p: &egui::Painter, rect: Rect) {
+fn landscape(
+    p: &egui::Painter,
+    rect: Rect,
+    banner: &crate::store::Banner,
+    texture: Option<&egui::TextureHandle>,
+) {
+    use crate::store::BannerStyle;
+    let on_art = match banner.style {
+        BannerStyle::Builtin => {
+            builtin(p, rect);
+            true
+        }
+        BannerStyle::Solid => {
+            solid(p, rect, banner.color);
+            false
+        }
+        BannerStyle::Image => {
+            match texture {
+                Some(texture) => {
+                    cover(p, rect, texture);
+                    scrim(p, rect);
+                }
+                // 图片读不到时退回纯色，具体原因在设置页显示
+                None => solid(p, rect, banner.color),
+            }
+            false
+        }
+    };
+    hero_text(p, rect, on_art);
+}
+
+/// 顶部两角收圆的横幅底图；带纹理时按 cover 方式裁切铺满。
+fn banner_mesh(
+    p: &egui::Painter,
+    rect: Rect,
+    texture: Option<(egui::TextureId, Vec2)>,
+    shade: impl Fn(f32, f32) -> Color32,
+) {
     let mut mesh = egui::Mesh::default();
-    // Curved upper corners, with a smooth diagonal sky gradient.
+    if let Some((id, _)) = texture {
+        mesh.texture_id = id;
+    }
+    let uv_rect = texture.map(|(_, size)| {
+        let scale = (rect.width() / size.x).max(rect.height() / size.y);
+        let covered = size * scale;
+        let width = (rect.width() / covered.x).min(1.0);
+        let height = (rect.height() / covered.y).min(1.0);
+        ((1.0 - width) / 2.0, (1.0 - height) / 2.0, width, height)
+    });
     for row in 0..=32 {
         let y = rect.top() + rect.height() * row as f32 / 32.0;
         let dy = (18.0 - (y - rect.top())).max(0.0);
@@ -322,12 +373,17 @@ fn landscape(p: &egui::Painter, rect: Rect) {
         };
         for col in 0..=32 {
             let t = col as f32 / 32.0;
-            let k = (t * 0.6 + row as f32 / 32.0 * 0.4).clamp(0.0, 1.0);
-            let mix = |a: f32, b: f32| (a + (b - a) * k) as u8;
-            mesh.colored_vertex(
-                Pos2::new(egui::lerp(rect.left() + inset..=rect.right() - inset, t), y),
-                Color32::from_rgb(mix(22.0, 58.0), mix(43.0, 79.0), mix(42.0, 64.0)),
-            );
+            let v = row as f32 / 32.0;
+            let pos = Pos2::new(egui::lerp(rect.left() + inset..=rect.right() - inset, t), y);
+            let uv = match uv_rect {
+                Some((left, top, width, height)) => egui::pos2(left + width * t, top + height * v),
+                None => egui::epaint::WHITE_UV,
+            };
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv,
+                color: shade(t, v),
+            });
             if row > 0 && col > 0 {
                 let i = row * 33 + col;
                 mesh.add_triangle(i - 34, i - 1, i);
@@ -336,6 +392,15 @@ fn landscape(p: &egui::Painter, rect: Rect) {
         }
     }
     p.add(egui::Shape::mesh(mesh));
+}
+
+/// 内置插画：斜向天光、月亮、两层山脊与松树剪影。
+fn builtin(p: &egui::Painter, rect: Rect) {
+    banner_mesh(p, rect, None, |t, v| {
+        let k = (t * 0.6 + v * 0.4).clamp(0.0, 1.0);
+        let mix = |a: f32, b: f32| (a + (b - a) * k) as u8;
+        Color32::from_rgb(mix(22.0, 58.0), mix(43.0, 79.0), mix(42.0, 64.0))
+    });
     glow(
         p,
         rect,
@@ -344,9 +409,10 @@ fn landscape(p: &egui::Painter, rect: Rect) {
         Color32::from_rgb(0xb3, 0xd6, 0x96),
         0.16,
     );
+    let shine = theme::banner_glow();
     let moon = rect.min + Vec2::new(rect.width() * 0.82, 57.0);
-    glow(p, rect, moon, Vec2::splat(68.0), theme::star(), 0.13);
-    p.circle_filled(moon, 18.0, theme::star());
+    glow(p, rect, moon, Vec2::splat(68.0), shine, 0.13);
+    p.circle_filled(moon, 18.0, shine);
     mountain(p, rect, theme::mountain_back(), 1.2, 0.0, 19.0);
     mountain(p, rect, theme::mountain_front(), 1.3, -0.12, 81.0);
     let art = p.with_clip_rect(rect);
@@ -376,30 +442,94 @@ fn landscape(p: &egui::Painter, rect: Rect) {
             p,
             rect.min + Vec2::new(rect.width() * x, y),
             radius,
-            theme::star().gamma_multiply(0.7),
+            shine.gamma_multiply(0.7),
         );
     }
+}
+
+/// 纯色背景：一点斜向渐变 + 同色系的月亮与星点，避免整块死板。
+fn solid(p: &egui::Painter, rect: Rect, color: [u8; 3]) {
+    let base = Color32::from_rgb(color[0], color[1], color[2]);
+    let deep = base.gamma_multiply(0.55);
+    banner_mesh(p, rect, None, |t, v| {
+        lerp_color(deep, base, 1.0 - (t * 0.3 + v * 0.7).clamp(0.0, 1.0))
+    });
+    let shine = theme::banner_glow();
+    let moon = rect.min + Vec2::new(rect.width() * 0.84, 54.0);
+    glow(p, rect, moon, Vec2::splat(60.0), shine, 0.14);
+    p.circle_filled(moon, 15.0, shine);
+    for (x, y, radius) in [(0.63, 32.0, 2.0), (0.92, 26.0, 2.0)] {
+        theme::star4(
+            p,
+            rect.min + Vec2::new(rect.width() * x, y),
+            radius,
+            shine.gamma_multiply(0.6),
+        );
+    }
+}
+
+fn lerp_color(from: Color32, to: Color32, t: f32) -> Color32 {
+    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
+    Color32::from_rgb(
+        mix(from.r(), to.r()),
+        mix(from.g(), to.g()),
+        mix(from.b(), to.b()),
+    )
+}
+
+fn cover(p: &egui::Painter, rect: Rect, texture: &egui::TextureHandle) {
+    banner_mesh(
+        p,
+        rect,
+        Some((texture.id(), texture.size_vec2())),
+        |_, _| Color32::WHITE,
+    );
+}
+
+/// 图片上叠一层左侧压暗，保证标题在浅色照片上也能读清。
+fn scrim(p: &egui::Painter, rect: Rect) {
+    banner_mesh(p, rect, None, |t, v| {
+        let side = (0.74 - 0.6 * t).clamp(0.0, 0.74);
+        let alpha = (side + 0.2 * v).clamp(0.0, 0.86);
+        Color32::from_rgba_unmultiplied(6, 12, 10, (alpha * 255.0).round() as u8)
+    });
+}
+
+fn hero_text(p: &egui::Painter, rect: Rect, on_art: bool) {
+    let (kicker, title, sub) = if on_art {
+        (
+            Color32::from_rgb(0xb4, 0xd2, 0xbf),
+            theme::heading(),
+            Color32::from_rgb(0xb8, 0xd2, 0xc3),
+        )
+    } else {
+        (
+            Color32::from_rgb(0xdc, 0xe9, 0xe1),
+            Color32::from_rgb(0xf6, 0xfb, 0xf8),
+            Color32::from_rgb(0xe2, 0xee, 0xe7),
+        )
+    };
     theme::spaced_text(
         p,
         rect.min + Vec2::new(28.0, 30.0),
         "MINECRAFT JAVA EDITION",
         10.0,
         1.5,
-        Color32::from_rgb(0xb4, 0xd2, 0xbf),
+        kicker,
     );
     p.text(
         rect.min + Vec2::new(28.0, 59.0),
         egui::Align2::LEFT_TOP,
         "下一站，你的世界。",
         FontId::new(28.0, theme::bold_family()),
-        theme::heading(),
+        title,
     );
     p.text(
         rect.min + Vec2::new(28.0, 105.0),
         egui::Align2::LEFT_TOP,
         "从这里出发，探索无限可能。",
         FontId::proportional(13.0),
-        Color32::from_rgb(0xb8, 0xd2, 0xc3),
+        sub,
     );
 }
 

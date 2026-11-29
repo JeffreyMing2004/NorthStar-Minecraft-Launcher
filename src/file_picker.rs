@@ -23,6 +23,14 @@ pub fn java() -> Result<Option<PathBuf>, String> {
     )
 }
 
+/// Picks a background image for the home banner.
+pub fn image() -> Result<Option<PathBuf>, String> {
+    open_file(
+        "图片\0*.png;*.jpg;*.jpeg;*.webp;*.gif\0所有文件\0*.*\0\0",
+        "选择首页横幅图片\0",
+    )
+}
+
 #[cfg(windows)]
 fn open_file(filter: &str, title: &str) -> Result<Option<PathBuf>, String> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};

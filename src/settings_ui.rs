@@ -49,6 +49,8 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
                     java(&mut columns[0], app);
                     columns[0].add_space(20.0);
                     directories(&mut columns[0], app);
+                    columns[0].add_space(20.0);
+                    banner(&mut columns[0], app);
                     memory(&mut columns[1], app);
                     columns[1].add_space(20.0);
                     network(&mut columns[1], app);
@@ -61,6 +63,8 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
                 directories(ui, app);
                 ui.add_space(20.0);
                 network(ui, app);
+                ui.add_space(20.0);
+                banner(ui, app);
             }
             ui.add_space(20.0);
             egui::CollapsingHeader::new("全局高级启动设置").show(ui, |ui| {
@@ -469,4 +473,113 @@ fn settings_input(ui: &mut Ui, label: &str, value: &mut String, width: f32) {
     );
     input_focus(ui, &response);
     ui.add_space(10.0);
+}
+
+/// 首页横幅个性化：内置插画 / 自定义图片 / 纯色背景，外加全局主题色。
+fn banner(ui: &mut Ui, app: &mut NsclApp) {
+    use crate::store::BannerStyle;
+    section(ui, "首页横幅", theme::Icon::Image, |ui, width| {
+        ui.label("背景样式");
+        ui.add_space(10.0);
+        ui.horizontal_wrapped(|ui| {
+            for (value, label) in [
+                (BannerStyle::Builtin, "内置插画"),
+                (BannerStyle::Image, "自定义图片"),
+                (BannerStyle::Solid, "纯色背景"),
+            ] {
+                ui.selectable_value(&mut app.settings.appearance.banner.style, value, label);
+            }
+        });
+        ui.add_space(12.0);
+        match app.settings.appearance.banner.style {
+            BannerStyle::Builtin => {
+                app::hint(ui, "显示内置的山脊插画；想换色调可直接修改下方的主题色。");
+            }
+            BannerStyle::Image => {
+                ui.horizontal(|ui| {
+                    let edit =
+                        egui::TextEdit::singleline(&mut app.settings.appearance.banner.image)
+                            .font(FontId::proportional(13.0))
+                            .hint_text("PNG / JPEG / WebP 图片路径")
+                            .frame(input_frame())
+                            .margin(Vec2::new(14.0, 10.0))
+                            .desired_width((width - 200.0).max(120.0));
+                    let response = ui.add(edit);
+                    input_focus(ui, &response);
+                    if ui.button("选择图片…").clicked() {
+                        match crate::file_picker::image() {
+                            Ok(Some(path)) => {
+                                app.settings.appearance.banner.image =
+                                    path.to_string_lossy().into_owned();
+                            }
+                            Ok(None) => {}
+                            Err(error) => app.save_status = error,
+                        }
+                    }
+                    if ui.button("清除").clicked() {
+                        app.settings.appearance.banner.image.clear();
+                    }
+                });
+                ui.add_space(10.0);
+                app::hint(
+                    ui,
+                    "图片按 cover 方式铺满横幅（居中裁切），左侧自动加暗以保证标题可读。",
+                );
+            }
+            BannerStyle::Solid => {
+                ui.horizontal(|ui| {
+                    ui.label("背景色");
+                    ui.add_space(6.0);
+                    ui.color_edit_button_srgb(&mut app.settings.appearance.banner.color);
+                    ui.add_space(10.0);
+                    for preset in [
+                        [0x1d, 0x3a, 0x30],
+                        [0x1b, 0x2b, 0x3f],
+                        [0x33, 0x2b, 0x3f],
+                        [0x3b, 0x2f, 0x24],
+                        [0x24, 0x24, 0x27],
+                    ] {
+                        let color = egui::Color32::from_rgb(preset[0], preset[1], preset[2]);
+                        if ui
+                            .add(
+                                egui::Button::new("")
+                                    .fill(color)
+                                    .min_size(Vec2::new(26.0, 26.0)),
+                            )
+                            .clicked()
+                        {
+                            app.settings.appearance.banner.color = preset;
+                        }
+                    }
+                });
+                ui.add_space(10.0);
+                app::hint(ui, "纯色背景会叠加一点斜向渐变和同色系月亮，避免整块死板。");
+            }
+        }
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(
+                &mut app.settings.appearance.banner.use_accent,
+                "自定义主题色",
+            );
+            ui.add_enabled_ui(app.settings.appearance.banner.use_accent, |ui| {
+                ui.color_edit_button_srgb(&mut app.settings.appearance.banner.accent);
+            });
+        });
+        ui.add_space(10.0);
+        app::hint(
+            ui,
+            "主题色影响按钮、导航高亮和横幅的月色光晕；关闭后跟随深色 / 浅色 / 高对比度主题。",
+        );
+        let banner = app.settings.appearance.banner.clone();
+        app.banner.sync(&banner, ui.ctx());
+        if !app.banner.error().is_empty() {
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(app.banner.error())
+                    .size(12.0)
+                    .color(egui::Color32::from_rgb(0xe3, 0x8b, 0x7b)),
+            );
+        }
+    });
 }

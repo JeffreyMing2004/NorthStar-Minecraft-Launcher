@@ -114,3 +114,35 @@ fn runtime_install_progress_stays_cancellable_in_settings() {
     assert!(app.service.task == Task::Install);
     output.drop_without_applying_deltas();
 }
+
+#[test]
+fn settings_banner_section_renders_without_overflow() {
+    let (_root, mut app, ctx) = super::tests::fixture();
+    app.settings.appearance.banner.style = crate::store::BannerStyle::Image;
+    app.settings.appearance.banner.image = "C:/pictures/banner.png".into();
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(876.0, 3200.0),
+            )),
+            ..Default::default()
+        },
+        |ui| crate::pages::settings(ui, &mut app),
+    );
+    output.textures_delta.clear();
+    for label in [
+        "首页横幅",
+        "内置插画",
+        "自定义图片",
+        "纯色背景",
+        "选择图片…",
+        "自定义主题色",
+    ] {
+        let rect = super::tests::text_rect(&output, label);
+        assert!(rect.max.x < 876.0, "{label}: {rect:?}");
+    }
+    // 图片路径不存在时只提示错误，不影响渲染
+    assert!(app.banner.texture().is_none());
+    output.drop_without_applying_deltas();
+}

@@ -4,6 +4,7 @@ mod accessibility;
 mod account_service;
 mod account_ui;
 mod app;
+mod banner;
 mod cape_ui;
 mod content_page;
 mod diagnostics;

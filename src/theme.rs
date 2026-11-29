@@ -1,12 +1,32 @@
 use crate::store::{Appearance, ThemeChoice};
 use egui::{Color32, Context, Frame, Stroke};
 thread_local! { static CURRENT: std::cell::Cell<ThemeChoice> = const { std::cell::Cell::new(ThemeChoice::Dark) }; }
+thread_local! { static ACCENT: std::cell::Cell<Option<[u8; 3]>> = const { std::cell::Cell::new(None) }; }
 fn choose(dark: Color32, light: Color32, contrast: Color32) -> Color32 {
     CURRENT.with(|t| match t.get() {
         ThemeChoice::Dark => dark,
         ThemeChoice::Light => light,
         ThemeChoice::HighContrast => contrast,
     })
+}
+
+/// 设置里的自定义主题色；`None` 表示使用内置主题色。
+pub fn set_accent(rgb: Option<[u8; 3]>) {
+    ACCENT.with(|accent| accent.set(rgb));
+}
+
+fn custom_accent([r, g, b]: [u8; 3]) -> Color32 {
+    let color = Color32::from_rgb(r, g, b);
+    match CURRENT.with(|t| t.get()) {
+        // 浅色主题下压暗，保证白底上的对比度
+        ThemeChoice::Light => color.gamma_multiply(0.62),
+        _ => color,
+    }
+}
+
+/// 自定义主题色的原始值，供横幅等自绘区域判断是否需要跟着换色。
+fn accent_override() -> Option<Color32> {
+    ACCENT.with(|accent| accent.get()).map(custom_accent)
 }
 
 pub fn window_bg() -> Color32 {
@@ -66,6 +86,9 @@ pub fn hint() -> Color32 {
     )
 }
 pub fn accent() -> Color32 {
+    if let Some(color) = accent_override() {
+        return color;
+    }
     choose(
         Color32::from_rgb(0xb1, 0xed, 0xc7),
         Color32::from_rgb(0x17, 0x6a, 0x3e),
@@ -73,6 +96,12 @@ pub fn accent() -> Color32 {
     )
 }
 pub fn accent_hover() -> Color32 {
+    if let Some(color) = accent_override() {
+        return match CURRENT.with(|t| t.get()) {
+            ThemeChoice::Light => color.gamma_multiply(0.85),
+            _ => color.gamma_multiply(1.18),
+        };
+    }
     choose(
         Color32::from_rgb(0xc7, 0xf7, 0xd8),
         Color32::from_rgb(0x12, 0x53, 0x31),
@@ -80,11 +109,28 @@ pub fn accent_hover() -> Color32 {
     )
 }
 pub fn on_accent() -> Color32 {
+    if let Some(color) = accent_override() {
+        let luma = 0.299 * color.r() as f32 + 0.587 * color.g() as f32 + 0.114 * color.b() as f32;
+        return if luma > 150.0 {
+            Color32::from_rgb(0x14, 0x1f, 0x1a)
+        } else {
+            Color32::WHITE
+        };
+    }
     choose(
         Color32::from_rgb(0x16, 0x34, 0x25),
         Color32::from_rgb(0xff, 0xff, 0xff),
         Color32::BLACK,
     )
+}
+
+/// 横幅里的月光与星点：自定义主题色时跟着换色，否则沿用插画配色。
+/// 这里取原始色值而不是主题适配后的颜色——插画底色恒为深绿，压暗反而看不清。
+pub fn banner_glow() -> Color32 {
+    ACCENT
+        .with(|accent| accent.get())
+        .map(|[r, g, b]| Color32::from_rgb(r, g, b))
+        .unwrap_or_else(star)
 }
 pub fn nav_text() -> Color32 {
     choose(
@@ -236,6 +282,7 @@ pub enum Icon {
     Java,
     Memory,
     Network,
+    Image,
 }
 
 pub fn icon(p: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
@@ -345,6 +392,25 @@ pub fn icon(p: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
                 }
             }
         }
+        Icon::Image => {
+            p.rect_stroke(
+                rect.shrink(rect.width() * 0.12),
+                3.0,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            p.add(egui::Shape::convex_polygon(
+                vec![point(0.24, 0.7), point(0.45, 0.44), point(0.66, 0.7)],
+                Color32::TRANSPARENT,
+                stroke,
+            ));
+            p.add(egui::Shape::convex_polygon(
+                vec![point(0.55, 0.7), point(0.7, 0.52), point(0.85, 0.7)],
+                Color32::TRANSPARENT,
+                stroke,
+            ));
+            p.circle_stroke(point(0.36, 0.34), rect.width() * 0.06, stroke);
+        }
     }
 }
 
@@ -365,18 +431,31 @@ pub fn section_heading(ui: &mut egui::Ui, title: &str, symbol: Icon) {
 
 pub fn apply(ctx: &Context) {
     CURRENT.with(|t| t.set(ThemeChoice::Dark));
+    set_accent(None);
     apply_palette(ctx);
 }
 pub fn apply_appearance(ctx: &Context, options: &Appearance) {
     CURRENT.with(|t| t.set(options.theme));
+    set_accent(options.banner.use_accent.then_some(options.banner.accent));
     let scale = if options.scale.is_finite() {
         options.scale.clamp(0.75, 1.75)
     } else {
         1.0
     };
-    let value = (options.theme, scale.to_bits(), options.reduced_motion);
+    let accent = if options.banner.use_accent {
+        let [r, g, b] = options.banner.accent;
+        u32::from_be_bytes([0, r, g, b])
+    } else {
+        0
+    };
+    let value = (
+        options.theme,
+        scale.to_bits(),
+        options.reduced_motion,
+        accent,
+    );
     let id = egui::Id::unique("launcher-appearance");
-    if ctx.data(|d| d.get_temp::<(ThemeChoice, u32, bool)>(id)) != Some(value) {
+    if ctx.data(|d| d.get_temp::<(ThemeChoice, u32, bool, u32)>(id)) != Some(value) {
         apply_palette(ctx);
         ctx.all_styles_mut(|s| s.animation_time = if options.reduced_motion { 0.0 } else { 0.12 });
         ctx.set_zoom_factor(scale);

@@ -153,6 +153,7 @@ fn navigation_stays_visible_at_large_zoom_and_high_dpi_in_every_theme() {
                     theme: choice,
                     scale,
                     reduced_motion: true,
+                    ..Default::default()
                 };
                 for size in [
                     Vec2::new(960.0, 640.0),
@@ -373,4 +374,49 @@ fn modal_focus_is_contained_escape_restores_the_opener_and_shortcuts_do_not_bypa
     assert!(app.page != Page::Settings);
     assert!(!open);
     assert_eq!(ctx.memory(|m| m.focused()), Some(background));
+}
+
+#[test]
+fn home_banner_accepts_solid_colour_custom_image_and_custom_accent() {
+    let (root, mut app, ctx) = crate::service::tests::fixture();
+    app.accounts.list = Default::default();
+    app.page = Page::Home;
+    let size = Vec2::new(1200.0, 800.0);
+
+    // 纯色背景：标题与实例列表仍要正常渲染
+    app.settings.appearance.banner.style = crate::store::BannerStyle::Solid;
+    app.settings.appearance.banner.color = [0x1b, 0x2b, 0x3f];
+    for _ in 0..2 {
+        shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
+    }
+    let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
+    crate::service::tests::text_rect(&output, "下一站，你的世界。");
+    crate::service::tests::text_rect(&output, "游戏实例");
+    output.drop_without_applying_deltas();
+
+    // 自定义图片：纹理加载成功后仍然保留标题与副标题
+    let path = root.path().join("banner.png");
+    image::RgbaImage::from_pixel(480, 200, image::Rgba([40, 90, 60, 255]))
+        .save(&path)
+        .unwrap();
+    app.settings.appearance.banner.style = crate::store::BannerStyle::Image;
+    app.settings.appearance.banner.image = path.to_string_lossy().into_owned();
+    app.banner.sync(&app.settings.appearance.banner, &ctx);
+    assert!(app.banner.error().is_empty(), "{}", app.banner.error());
+    assert!(app.banner.texture().is_some());
+    for _ in 0..2 {
+        shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
+    }
+    let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
+    crate::service::tests::text_rect(&output, "下一站，你的世界。");
+    crate::service::tests::text_rect(&output, "从这里出发，探索无限可能。");
+    output.drop_without_applying_deltas();
+
+    // 自定义主题色：覆盖强调色并保持按钮文字对比度
+    app.settings.appearance.banner.use_accent = true;
+    app.settings.appearance.banner.accent = [0xff, 0xb3, 0x5c];
+    shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
+    assert_eq!(theme::accent(), egui::Color32::from_rgb(0xff, 0xb3, 0x5c));
+    assert!(contrast(theme::on_accent(), theme::accent()) >= 4.5);
+    assert!(!app.service.busy());
 }

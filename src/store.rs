@@ -85,6 +85,7 @@ pub struct Appearance {
     pub theme: ThemeChoice,
     pub scale: f32,
     pub reduced_motion: bool,
+    pub banner: Banner,
 }
 impl Default for Appearance {
     fn default() -> Self {
@@ -92,6 +93,41 @@ impl Default for Appearance {
             theme: ThemeChoice::Dark,
             scale: 1.0,
             reduced_motion: false,
+            banner: Banner::default(),
+        }
+    }
+}
+
+/// 首页横幅的三种画法：内置插画、自定义图片、纯色背景。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BannerStyle {
+    #[default]
+    Builtin,
+    Image,
+    Solid,
+}
+
+/// 首页横幅个性化。图片只记录路径，不复制文件；文件缺失时回落到纯色背景。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Banner {
+    pub style: BannerStyle,
+    /// 自定义背景图片路径（PNG / JPEG / WebP / GIF 首帧）。
+    pub image: String,
+    /// 纯色背景基色；内置插画与图片模式下也用作回退色。
+    pub color: [u8; 3],
+    /// 自定义主题色；仅在 `use_accent` 为真时覆盖界面强调色。
+    pub accent: [u8; 3],
+    pub use_accent: bool,
+}
+impl Default for Banner {
+    fn default() -> Self {
+        Self {
+            style: BannerStyle::Builtin,
+            image: String::new(),
+            color: [0x1d, 0x3a, 0x30],
+            accent: [0xb1, 0xed, 0xc7],
+            use_accent: false,
         }
     }
 }

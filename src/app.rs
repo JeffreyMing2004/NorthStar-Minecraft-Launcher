@@ -67,6 +67,7 @@ pub struct NsclApp {
     pub project_icons: crate::project_icons::ProjectIcons,
     pub skin: crate::skin_ui::SkinView,
     pub capes: crate::cape_ui::CapeView,
+    pub banner: crate::banner::BannerView,
     pub updates: crate::update_service::UpdateService,
     pub log_view: Option<crate::log_ui::Viewer>,
     pub force_stop_confirm: bool,
@@ -130,6 +131,7 @@ impl NsclApp {
             ),
             skin: crate::skin_ui::SkinView::new(),
             capes: crate::cape_ui::CapeView::new(),
+            banner: crate::banner::BannerView::new(),
             updates: crate::update_service::UpdateService::new(),
             log_view: None,
             force_stop_confirm: false,
@@ -290,6 +292,7 @@ impl eframe::App for NsclApp {
             self.page == Page::Account && self.account_tab == 2,
             &ctx,
         );
+        self.banner.sync(&self.settings.appearance.banner, &ctx);
         if let Some(session) = self.service.renewed_session.take() {
             self.accounts.accept(session);
         }
