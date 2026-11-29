@@ -495,10 +495,18 @@ pub fn import_local(
         if zip.len() > 50_000 {
             return Err("资源压缩包中的文件过多。".into());
         }
-        if kind == LocalKind::ResourcePacks && !zip.file_names().any(|n| n == "pack.mcmeta") {
+        if kind == LocalKind::ResourcePacks
+            && !zip
+                .file_names()
+                .any(|n| n.is_ok_and(|n| n == "pack.mcmeta"))
+        {
             return Err(format!("资源包缺少根目录 pack.mcmeta：{name}"));
         }
-        if kind == LocalKind::Shaders && !zip.file_names().any(|n| n.starts_with("shaders/")) {
+        if kind == LocalKind::Shaders
+            && !zip
+                .file_names()
+                .any(|n| n.is_ok_and(|n| n.starts_with("shaders/")))
+        {
             return Err(format!("光影包缺少 shaders 目录：{name}"));
         }
         let relative = format!("{}/{name}", kind.directory());

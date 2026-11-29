@@ -350,9 +350,9 @@ fn extract_payload(archive: &Path, output: &Path) -> Result<()> {
         let mut candidates = Vec::new();
         for i in 0..zip.len() {
             let entry = zip.by_index(i).map_err(|e| e.to_string())?;
+            let name = entry.name().map_err(|e| e.to_string())?;
             if !entry.is_dir()
-                && entry
-                    .name()
+                && name
                     .rsplit('/')
                     .next()
                     .is_some_and(|n| n.eq_ignore_ascii_case("nscl.exe"))

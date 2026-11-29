@@ -176,7 +176,11 @@ fn unpack(archive: &Path, destination: &Path, downloader: &Downloader) -> Result
     for index in 0..zip.len() {
         downloader.check_cancelled()?;
         let mut file = zip.by_index(index).map_err(|e| e.to_string())?;
-        let name = file.name().trim_end_matches('/').to_owned();
+        let name = file
+            .name()
+            .map_err(|e| e.to_string())?
+            .trim_end_matches('/')
+            .to_owned();
         safe_join(Path::new(""), &name)?;
         let Some((root, relative)) = name.split_once('/') else {
             if file.is_dir() {

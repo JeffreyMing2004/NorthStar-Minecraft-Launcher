@@ -163,7 +163,11 @@ pub(in crate::content) fn inspect_with_client(
     for i in 0..archive.len() {
         d.check_cancelled()?;
         let entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().trim_end_matches('/').to_owned();
+        let name = entry
+            .name()
+            .map_err(|e| e.to_string())?
+            .trim_end_matches('/')
+            .to_owned();
         minecraft::safe_join(Path::new(""), &name)?;
         if !names.insert(name.to_ascii_lowercase())
             || entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)

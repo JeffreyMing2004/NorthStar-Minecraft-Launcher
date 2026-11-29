@@ -369,8 +369,9 @@ fn extract(
             if expanded > 512 * 1024 * 1024 {
                 return Err("frpc 压缩包解压后过大。".into());
             }
+            let entry_name = entry.name().map_err(|_| "frpc ZIP 条目名称无效。")?;
             let path =
-                crate::minecraft::safe_join(Path::new(""), entry.name().trim_end_matches('/'))?;
+                crate::minecraft::safe_join(Path::new(""), entry_name.trim_end_matches('/'))?;
             if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
                 return Err("frpc ZIP 不能包含链接。".into());
             }

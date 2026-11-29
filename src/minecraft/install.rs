@@ -354,15 +354,14 @@ pub fn extract_natives(
                 downloader.check_cancelled()?;
             }
             let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+            let name = entry.name().map_err(|e| e.to_string())?;
             if entry.is_dir()
-                || entry.name().starts_with("META-INF/")
-                || excluded
-                    .iter()
-                    .any(|prefix| entry.name().starts_with(prefix))
+                || name.starts_with("META-INF/")
+                || excluded.iter().any(|prefix| name.starts_with(prefix))
             {
                 continue;
             }
-            let output = safe_join(&destination, entry.name())?;
+            let output = safe_join(&destination, &name)?;
             if entry
                 .unix_mode()
                 .is_some_and(|mode| mode & 0o170000 == 0o120000)
