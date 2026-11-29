@@ -731,13 +731,63 @@ fn old_settings_migrate_without_losing_values() {
 }
 
 #[test]
-fn damaged_install_is_rejected_before_executing_java() {
+fn missing_client_is_restored_before_executing_java() {
     let fixture = Fixture::new();
-    install(&fixture.root, &fixture.entry, &fixture.server.downloader()).unwrap();
-    fs::remove_file(fixture.root.join("versions/test-1/test-1.jar")).unwrap();
-    let error =
-        prepare_launch(&fixture.root, "test-1", &crate::store::Settings::default()).unwrap_err();
-    assert!(error.contains("缺失或损坏"));
+    let downloader = fixture.server.downloader();
+    install(&fixture.root, &fixture.entry, &downloader).unwrap();
+    let client = fixture.root.join("versions/test-1/test-1.jar");
+    fs::remove_file(&client).unwrap();
+    let instance = crate::instances::Instance {
+        id: "test-1".into(),
+        name: "test-1".into(),
+        version_id: "test-1".into(),
+        ..Default::default()
+    };
+    // 启动前会先补齐缺失文件；随后的 Java 探测取决于本机环境，这里只关心文件被恢复。
+    if let Err(error) = prepare_instance_launch_with_downloader(
+        &fixture.root,
+        &instance,
+        &crate::store::Settings::default(),
+        &LaunchIdentity::offline("Tester"),
+        &downloader,
+    ) {
+        assert!(!error.contains("缺失或损坏"), "{error}");
+    }
+    assert!(client.is_file());
+}
+
+#[test]
+fn version_copied_from_another_launcher_rebuilds_shared_index_and_libraries() {
+    let fixture = Fixture::new();
+    let downloader = fixture.server.downloader();
+    install(&fixture.root, &fixture.entry, &downloader).unwrap();
+    // 模拟从别的启动器整份搬入版本目录：只剩元数据与客户端，共享索引和库都不在。
+    fs::remove_file(fixture.root.join("versions/test-1/nscl-instance.json")).unwrap();
+    fs::remove_dir_all(fixture.root.join("assets")).unwrap();
+    fs::remove_dir_all(fixture.root.join("libraries")).unwrap();
+    let instance = crate::instances::Instance {
+        id: "test-1".into(),
+        name: "现有整合包".into(),
+        version_id: "test-1".into(),
+        ..Default::default()
+    };
+    if let Err(error) = prepare_instance_launch_with_downloader(
+        &fixture.root,
+        &instance,
+        &crate::store::Settings::default(),
+        &LaunchIdentity::offline("Tester"),
+        &downloader,
+    ) {
+        assert!(!error.contains("缺失或损坏"), "{error}");
+        assert!(!error.contains("资源索引"), "{error}");
+    }
+    assert!(
+        fixture
+            .root
+            .join("assets/indexes/test-assets.json")
+            .is_file()
+    );
+    assert!(fixture.root.join("libraries/test/lib.jar").is_file());
 }
 
 #[test]

@@ -5,6 +5,8 @@ pub struct DownloadFlow {
     pub version: Option<VersionEntry>,
     pub kind: Option<LoaderKind>,
     pub loader: Option<LoaderVersion>,
+    /// 安装完成后的实例名称，留空则使用「Minecraft <版本>」。
+    pub name: String,
 }
 
 pub enum InstallTarget {
@@ -101,6 +103,19 @@ mod tests {
         flow.choose_kind(None);
         assert!(flow.loader.is_none());
         assert_eq!(flow.target().unwrap().id().as_deref(), Some("1.20.1"));
+    }
+
+    #[test]
+    fn custom_instance_name_survives_loader_choice_but_not_a_new_version() {
+        let mut flow = DownloadFlow::default();
+        flow.choose_version(minecraft("1.20.1"));
+        flow.name = "生存整合".into();
+        flow.choose_kind(Some(LoaderKind::Forge));
+        flow.choose_loader(loader(LoaderKind::Forge, "1.20.1"));
+        assert_eq!(flow.name, "生存整合");
+        // 换版本等于换一次安装，旧的名称不能带到新实例上。
+        flow.choose_version(minecraft("1.21.1"));
+        assert!(flow.name.is_empty());
     }
 
     #[test]

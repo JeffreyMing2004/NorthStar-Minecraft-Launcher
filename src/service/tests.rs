@@ -152,6 +152,9 @@ fn selecting_minecraft_and_loader_waits_for_install_confirmation() {
     click(&ctx, &mut app, size, pos);
     assert!(app.download.target().is_none());
     let output = frame(&ctx, &mut app, size, vec![]);
+    // 安装前可以给新实例起名，默认名称只作为占位提示。
+    text_rect(&output, "实例名称");
+    text_rect(&output, "Minecraft 1.20.1");
     let install_pos = text_rect(&output, "开始安装").center();
     click(&ctx, &mut app, size, install_pos);
     assert!(
@@ -199,6 +202,27 @@ fn selecting_minecraft_and_loader_waits_for_install_confirmation() {
     assert!(app.download.version.is_none());
     assert!(!app.service.busy());
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn switching_download_tabs_during_a_task_explains_instead_of_freezing() {
+    let (_root, mut app, ctx) = fixture();
+    app.service.task = Task::Install;
+    app.service.progress.stage = "校验与下载游戏文件".into();
+    let size = Vec2::new(1116.0, 510.0);
+    let output = frame(&ctx, &mut app, size, vec![]);
+    let pos = text_rect(&output, "整合包").center();
+    output.drop_without_applying_deltas();
+    click(&ctx, &mut app, size, pos);
+    // 任务进行中不再把控件置灰：点击照样响应，只是给出说明并保持原分类。
+    assert_eq!(app.category, 0);
+    let toast = app.toast.as_ref().expect("任务进行中点击应给出提示");
+    assert!(
+        toast.text.contains("暂时无法切换下载分类"),
+        "{}",
+        toast.text
+    );
+    assert!(toast.text.contains("校验与下载游戏文件"), "{}", toast.text);
 }
 
 #[test]

@@ -132,6 +132,8 @@ pub struct GameService {
     pub content: ContentState,
     pub exported_pack: Option<PathBuf>,
     pub local: resources::LocalState,
+    /// 安装完成时给新实例起的名字，留空表示使用默认名称。
+    pending_instance_name: Option<String>,
     versions_requested: bool,
     loaders_requested: Option<(String, LoaderKind)>,
     cancel: Arc<AtomicBool>,
@@ -196,6 +198,7 @@ impl GameService {
             pack_import: None,
             exported_pack: None,
             local: resources::LocalState::default(),
+            pending_instance_name: None,
             versions_requested: false,
             loaders_requested: None,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -329,9 +332,24 @@ impl GameService {
                         &version.id,
                         isolation,
                     ) {
-                        Ok(instance) => self.selected = instance.id,
+                        Ok(mut instance) => {
+                            // 下载时填写的自定义名称只作用于这次新建的实例。
+                            if let Some(name) = self.pending_instance_name.take()
+                                && instance.name != name
+                            {
+                                instance.name = name;
+                                if let Err(error) = crate::instances::save(
+                                    &store::game_directory(settings),
+                                    &instance,
+                                ) {
+                                    self.error = Some(error);
+                                }
+                            }
+                            self.selected = instance.id;
+                        }
                         Err(error) => self.error = Some(error),
                     }
+                    self.pending_instance_name = None;
                     self.refresh(settings);
                     self.task = Task::Idle;
                     self.notice = format!(
@@ -355,6 +373,7 @@ impl GameService {
                     self.notice = "实例已删除。".into();
                 }
                 Event::Failed(error) => {
+                    self.pending_instance_name = None;
                     if self.task == Task::Launch {
                         self.failed_launch = Some(std::mem::take(&mut self.active_instance));
                         self.launch_backup = None;
@@ -493,8 +512,15 @@ impl GameService {
         });
     }
 
-    pub fn install(&mut self, entry: VersionEntry, settings: &Settings, ctx: &egui::Context) {
-        self.start_install(entry, None, settings, ctx);
+    /// `name` 为空时沿用默认的「Minecraft <版本>」命名。
+    pub fn install(
+        &mut self,
+        entry: VersionEntry,
+        name: String,
+        settings: &Settings,
+        ctx: &egui::Context,
+    ) {
+        self.start_install(entry, None, name, settings, ctx);
     }
 
     pub fn ensure_loaders_loaded(
@@ -546,6 +572,7 @@ impl GameService {
     pub fn install_modded(
         &mut self,
         selection: LoaderVersion,
+        name: String,
         settings: &Settings,
         ctx: &egui::Context,
     ) {
@@ -558,13 +585,14 @@ impl GameService {
             self.error = Some("Minecraft 版本不存在，请刷新版本列表。".into());
             return;
         };
-        self.start_install(entry, Some(selection), settings, ctx);
+        self.start_install(entry, Some(selection), name, settings, ctx);
     }
 
     fn start_install(
         &mut self,
         entry: VersionEntry,
         loader: Option<LoaderVersion>,
+        name: String,
         settings: &Settings,
         ctx: &egui::Context,
     ) {
@@ -572,6 +600,8 @@ impl GameService {
             self.error = Some("请先退出当前游戏，再安装或修复版本。".into());
             return;
         }
+        let name = name.trim();
+        self.pending_instance_name = (!name.is_empty()).then(|| name.chars().take(64).collect());
         self.start_operation(
             crate::download_tasks::Operation::Game { entry, loader },
             settings,

@@ -101,22 +101,22 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
     });
     ui.add_space(8.0);
     theme::toolbar(ui, |ui| {
-        if download_button(ui, "迁入已有实例", editable) {
+        if download_button(ui, "迁入已有实例", true) && !app.blocked(ui.ctx(), "迁入已有实例")
+        {
             app.migration.open = true;
         }
-        if download_button(ui, "安装新版本", !app.service.busy()) {
+        if download_button(ui, "安装新版本", true) && !app.blocked(ui.ctx(), "安装新版本")
+        {
             app.page = Page::Downloads;
             app.category = 0;
             app.download = Default::default();
         }
-        if download_button(
-            ui,
-            "新建实例",
-            editable && !app.service.installed.is_empty(),
-        ) {
+        if download_button(ui, "新建实例", !app.service.installed.is_empty())
+            && !app.blocked(ui.ctx(), "新建实例")
+        {
             app.instance_browser.creating = true;
         }
-        if download_button(ui, "刷新列表", editable) {
+        if download_button(ui, "刷新列表", true) {
             app.service.refresh(&app.settings);
             app.instance_browser.invalidate_archives();
             app.instance_icons.clear();
@@ -743,11 +743,13 @@ fn details(
     }
     ui.add_space(12.0);
     theme::toolbar(ui, |ui| {
-        if download_button(ui, "实例设置", editable) {
+        if download_button(ui, "实例设置", true) && !app.blocked(ui.ctx(), "修改实例设置")
+        {
             app.instance_memory = instance.memory.unwrap_or(app.settings.memory).to_string();
             app.instance_edit = Some(instance.clone());
         }
-        if download_button(ui, "创建快捷方式", editable) {
+        if download_button(ui, "创建快捷方式", true) && !app.blocked(ui.ctx(), "创建快捷方式")
+        {
             let name: String = instance
                 .name
                 .chars()
@@ -767,40 +769,46 @@ fn details(
         if download_button(
             ui,
             "管理模组",
-            editable && installed.as_ref().is_some_and(|v| v.loader.is_some()),
-        ) {
+            installed.as_ref().is_some_and(|v| v.loader.is_some()),
+        ) && !app.blocked(ui.ctx(), "切换实例标签")
+        {
             app.instance_browser.tab = DetailTab::Mods;
         }
-        if download_button(ui, "归档实例", editable) {
+        if download_button(ui, "归档实例", true) && !app.blocked(ui.ctx(), "归档实例") {
             app.archive_confirm = Some(instance.clone());
         }
-        if download_button(ui, "删除实例", editable) {
+        if download_button(ui, "删除实例", true) && !app.blocked(ui.ctx(), "删除实例") {
             app.instance_browser.delete =
                 Some(crate::instance_delete::Dialog::new(root, instance, None));
         }
         if download_button(
             ui,
             "本地 OptiFine",
-            editable
-                && installed
-                    .as_ref()
-                    .and_then(|v| v.loader.as_ref())
-                    .is_some_and(|l| l.kind == crate::minecraft::LoaderKind::Forge),
-        ) {
+            installed
+                .as_ref()
+                .and_then(|v| v.loader.as_ref())
+                .is_some_and(|l| l.kind == crate::minecraft::LoaderKind::Forge),
+        ) && !app.blocked(ui.ctx(), "安装 OptiFine")
+        {
             app.instance_browser.optifine = Some(crate::optifine_ui::Dialog::new(root, instance));
         }
-        if download_button(ui, "导出整合包", editable && installed.is_some()) {
+        if download_button(ui, "导出整合包", installed.is_some())
+            && !app.blocked(ui.ctx(), "导出整合包")
+        {
             app.instance_browser.export = Some(crate::instance_export::ExportDialog::new(instance));
         }
-        if download_button(ui, "备份与复制", editable) {
+        if download_button(ui, "备份与复制", true) && !app.blocked(ui.ctx(), "备份实例") {
             app.service.backup_instance.clear();
             app.service.backup_snapshots.clear();
             app.instance_browser.backup = Some(crate::instance_backup::Dialog::new(instance));
         }
-        if download_button(ui, "检查与修复", editable) {
+        if download_button(ui, "检查与修复", true) && !app.blocked(ui.ctx(), "检查与修复实例")
+        {
             app.service.check_health(instance, &app.settings, ui.ctx());
         }
-        if instance.requires_isolation() && download_button(ui, "整合包升级与回退", editable)
+        if instance.requires_isolation()
+            && download_button(ui, "整合包升级与回退", true)
+            && !app.blocked(ui.ctx(), "升级整合包")
         {
             app.service.pack_state = Default::default();
             app.instance_browser.pack_update = Some(crate::pack_update_ui::Dialog::new(instance));
@@ -818,7 +826,14 @@ fn details(
     }
     if !editable {
         ui.add_space(12.0);
-        app::hint(ui, "游戏或任务运行中，实例配置暂时锁定。");
+        app::hint(
+            ui,
+            if app.service.game.is_some() {
+                "游戏正在运行，涉及写入的操作会先给出提示。"
+            } else {
+                "任务进行中，涉及写入的操作会先给出提示，可随时取消当前任务。"
+            },
+        );
     }
     if installed.is_none() {
         ui.add_space(12.0);

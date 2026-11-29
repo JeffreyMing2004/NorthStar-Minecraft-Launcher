@@ -396,8 +396,8 @@ pub fn plan(ui: &mut Ui, app: &mut NsclApp) {
     if app.service.game.is_some() {
         app::hint(ui, "请先退出当前游戏，再修改资源。");
     }
-    ui.add_enabled_ui(!busy && app.service.game.is_none(), |ui| {
-        if app::primary_button(ui, "安装整合包") {
+    ui.add_enabled_ui(app.service.game.is_none(), |ui| {
+        if app::primary_button(ui, "安装整合包") && !app.blocked(ui.ctx(), "安装整合包") {
             app.service.content_install_pack(&app.settings, ui.ctx());
         }
         if ui.button("加入安装队列").clicked() {

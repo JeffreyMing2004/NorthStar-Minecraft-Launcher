@@ -165,19 +165,9 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
         theme::toolbar(&mut actions, |ui| {
             if app.service.game.is_some() {
                 crate::log_ui::controls(ui, app);
-            } else {
-                ui.add_enabled_ui(!app.service.busy(), |ui| {
-                    if app::primary_button(
-                        ui,
-                        if app.service.game.is_some() {
-                            "游戏运行中"
-                        } else {
-                            "启动游戏 →"
-                        },
-                    ) {
-                        app.service.launch(&app.settings, &app.accounts, ui.ctx());
-                    }
-                });
+            } else if app::primary_button(ui, "启动游戏 →") && !app.blocked(ui.ctx(), "启动游戏")
+            {
+                app.service.launch(&app.settings, &app.accounts, ui.ctx());
             }
             if ui.button("管理实例").clicked() {
                 app.page = Page::Instances;
@@ -597,11 +587,12 @@ pub fn downloads(ui: &mut Ui, app: &mut NsclApp) {
         theme::toolbar(ui, |ui| {
             ui.spacing_mut().item_spacing.x = theme::TAB_GAP;
             for (index, item) in CATEGORIES.iter().enumerate() {
-                ui.add_enabled_ui(!app.service.busy(), |ui| {
-                    if app::tab_button(ui, item, app.category == index) {
-                        app.category = index;
-                    }
-                });
+                if app::tab_button(ui, item, app.category == index)
+                    && app.category != index
+                    && !app.blocked(ui.ctx(), "切换下载分类")
+                {
+                    app.category = index;
+                }
             }
             if ui.button("下载任务中心").clicked() {
                 app.tasks_open = true;
@@ -830,22 +821,22 @@ fn installation_options(ui: &mut Ui, app: &mut NsclApp) {
             app.tasks_open = true;
         }
     });
-    if back {
+    if back && !app.blocked(ui.ctx(), "返回版本列表") {
         app.download = Default::default();
         return;
     }
     ui.add_space(14.0);
-    ui.add_enabled_ui(!app.service.busy(), |ui| {
-        theme::toolbar(ui, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(12.0, 10.0);
-            for kind in std::iter::once(None).chain(LoaderKind::ALL.map(Some)) {
-                let label = kind.map(LoaderKind::label).unwrap_or("不安装加载器");
-                if installation_choice(ui, label, app.download.kind == kind) {
-                    app.download.choose_kind(kind);
-                    app.service.loader_search.clear();
-                }
+    theme::toolbar(ui, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(12.0, 10.0);
+        for kind in std::iter::once(None).chain(LoaderKind::ALL.map(Some)) {
+            let label = kind.map(LoaderKind::label).unwrap_or("不安装加载器");
+            if installation_choice(ui, label, app.download.kind == kind)
+                && !app.blocked(ui.ctx(), "切换加载器")
+            {
+                app.download.choose_kind(kind);
+                app.service.loader_search.clear();
             }
-        });
+        }
     });
     ui.add_space(10.0);
     if let Some(kind) = app.download.kind {
@@ -854,24 +845,23 @@ fn installation_options(ui: &mut Ui, app: &mut NsclApp) {
             "选择一个兼容的加载器版本，然后开始安装；每次只安装一种加载器。",
         );
         ui.add_space(10.0);
-        ui.add_enabled_ui(!app.service.busy(), |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 18.0;
-                let response = ui.add(
-                    egui::TextEdit::singleline(&mut app.service.loader_search)
-                        .font(FontId::proportional(14.0))
-                        .frame(input_frame())
-                        .margin(Vec2::new(14.0, 10.0))
-                        .hint_text("搜索加载器版本")
-                        .desired_width(280.0),
-                );
-                input_focus(ui, &response);
-                if download_button(ui, "刷新列表", true) {
-                    app.download.loader = None;
-                    app.service
-                        .load_loaders(&version.id, kind, &app.settings, ui.ctx());
-                }
-            });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut app.service.loader_search)
+                    .font(FontId::proportional(14.0))
+                    .frame(input_frame())
+                    .margin(Vec2::new(14.0, 10.0))
+                    .hint_text("搜索加载器版本")
+                    .desired_width(280.0),
+            );
+            input_focus(ui, &response);
+            if download_button(ui, "刷新列表", true) && !app.blocked(ui.ctx(), "刷新加载器列表")
+            {
+                app.download.loader = None;
+                app.service
+                    .load_loaders(&version.id, kind, &app.settings, ui.ctx());
+            }
         });
         app.service
             .ensure_loaders_loaded(&version.id, kind, &app.settings, ui.ctx());
@@ -1009,19 +999,19 @@ fn loader_version_list(
                     url: String::new(),
                     sha1: String::new(),
                 };
-                if ui
+                let clicked = ui
                     .push_id(&row.id, |ui| {
                         version_row(
                             ui,
                             &row,
                             installed,
                             selected,
-                            !app.service.busy(),
+                            true,
                             if selected { "已选择" } else { "选择" },
                         )
                     })
-                    .inner
-                {
+                    .inner;
+                if clicked && !app.blocked(ui.ctx(), "切换加载器版本") {
                     app.download.choose_loader(version.clone());
                 }
             }
@@ -1043,35 +1033,55 @@ fn installation_footer(ui: &mut Ui, app: &mut NsclApp) {
     ui.add_space(18.0);
     ui.separator();
     ui.add_space(12.0);
+    let default_name = match &target {
+        Some(InstallTarget::Vanilla(version)) => format!("Minecraft {}", version.id),
+        Some(InstallTarget::Modded(loader)) => loader.id().unwrap_or_default(),
+        None => "选择加载器后可命名".into(),
+    };
     let mut install = false;
     ui.horizontal(|ui| {
-        let summary_width = (ui.available_width() - 220.0).max(0.0);
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(RichText::new("实例名称").size(12.0).color(theme::muted()));
+        let name_width = (ui.available_width() * 0.3).clamp(120.0, 220.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut app.download.name)
+                .font(FontId::proportional(13.0))
+                .frame(input_frame())
+                .margin(Vec2::new(10.0, 7.0))
+                .hint_text(&default_name)
+                .char_limit(64)
+                .desired_width(name_width),
+        )
+        .on_hover_text("留空则使用默认名称；安装后仍可在管理实例中修改。");
+        let summary_width = (ui.available_width() - 214.0).max(0.0);
         ui.add_sized(
             Vec2::new(summary_width, 46.0),
-            egui::Label::new(RichText::new(summary).size(14.0).color(theme::body_text()))
+            egui::Label::new(RichText::new(summary).size(13.0).color(theme::body_text()))
                 .truncate(),
         );
-        ui.add_enabled_ui(
-            target.is_some() && !app.service.busy() && app.service.game.is_none(),
-            |ui| {
-                install = app::primary_button(
-                    ui,
-                    if installed {
-                        "校验 / 修复"
-                    } else {
-                        "开始安装"
-                    },
-                );
-            },
-        );
+        ui.add_enabled_ui(target.is_some() && app.service.game.is_none(), |ui| {
+            install = app::primary_button(
+                ui,
+                if installed {
+                    "校验 / 修复"
+                } else {
+                    "开始安装"
+                },
+            );
+        });
     });
-    if install && let Some(target) = target {
+    if install
+        && let Some(target) = target
+        && !app.blocked(ui.ctx(), "安装或修复版本")
+    {
+        let name = app.download.name.clone();
         match target {
             InstallTarget::Vanilla(version) => {
-                app.service.install(version, &app.settings, ui.ctx())
+                app.service.install(version, name, &app.settings, ui.ctx())
             }
             InstallTarget::Modded(loader) => {
-                app.service.install_modded(loader, &app.settings, ui.ctx())
+                app.service
+                    .install_modded(loader, name, &app.settings, ui.ctx())
             }
         }
     }
@@ -1092,7 +1102,7 @@ fn minecraft_downloads(ui: &mut Ui, app: &mut NsclApp) {
     let search_width = (ui.available_width() * 0.42)
         .clamp(200.0, 420.0)
         .min((ui.available_width() - 28.0).max(0.0));
-    let refresh = theme::toolbar(ui, |ui| {
+    theme::toolbar(ui, |ui| {
         let response = ui.add(
             egui::TextEdit::singleline(&mut app.service.search)
                 .font(FontId::proportional(14.0))
@@ -1103,12 +1113,11 @@ fn minecraft_downloads(ui: &mut Ui, app: &mut NsclApp) {
         );
         input_focus(ui, &response);
         ui.checkbox(&mut app.service.snapshots, "显示快照与历史版本");
-        download_button(ui, "刷新列表", !app.service.busy())
-    })
-    .inner;
-    if refresh {
-        app.service.load_versions(&app.settings, ui.ctx());
-    }
+        if download_button(ui, "刷新列表", true) && !app.blocked(ui.ctx(), "刷新版本列表")
+        {
+            app.service.load_versions(&app.settings, ui.ctx());
+        }
+    });
     ui.add_space(20.0);
     let status_height = download_status_height(app);
     let list_height = (ui.available_height() - status_height).max(80.0);
@@ -1173,16 +1182,9 @@ fn minecraft_version_list(ui: &mut Ui, app: &mut NsclApp, height: f32) {
                     .iter()
                     .any(|entry| entry.id == version.id);
                 let clicked = ui.push_id(&version.id, |ui| {
-                    version_row(
-                        ui,
-                        version,
-                        installed,
-                        false,
-                        !app.service.busy(),
-                        "选择版本",
-                    )
+                    version_row(ui, version, installed, false, true, "选择版本")
                 });
-                if clicked.inner {
+                if clicked.inner && !app.blocked(ui.ctx(), "切换选中版本") {
                     selection = Some(version.clone());
                 }
             }

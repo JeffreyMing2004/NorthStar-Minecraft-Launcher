@@ -82,8 +82,15 @@ pub struct NsclApp {
     pub archive_confirm: Option<crate::instances::Instance>,
     pub instance_status: String,
     pub multiplayer: crate::multiplayer_ui::MultiplayerPage,
+    pub(crate) toast: Option<Toast>,
     #[cfg(debug_assertions)]
     pub screenshot_pending: bool,
+}
+
+/// 后台任务进行中的操作提示，显示在当前窗口底部并自动消失。
+pub(crate) struct Toast {
+    pub(crate) text: String,
+    pub(crate) until: f64,
 }
 
 impl NsclApp {
@@ -146,9 +153,81 @@ impl NsclApp {
             archive_confirm: None,
             instance_status: String::new(),
             multiplayer: crate::multiplayer_ui::MultiplayerPage::default(),
+            toast: None,
             #[cfg(debug_assertions)]
             screenshot_pending: std::env::var_os("NSCL_SCREENSHOT").is_some(),
         }
+    }
+}
+
+impl NsclApp {
+    /// 后台任务或运行中的游戏会挡住部分操作。这时控件仍可点击，只是给出明确提示，
+    /// 而不是整片置灰让人以为界面卡死。返回 true 表示当前操作被拦下了。
+    pub fn blocked(&mut self, ctx: &Context, action: &str) -> bool {
+        if self.service.game.is_some() {
+            self.toast(
+                ctx,
+                format!("游戏正在运行，暂时无法{action}。请先退出游戏。"),
+            );
+            return true;
+        }
+        if !self.service.busy() {
+            return false;
+        }
+        let stage = self.service.progress.stage.trim().to_owned();
+        let text = if stage.is_empty() {
+            format!("当前任务尚未结束，暂时无法{action}。可在「下载任务中心」查看进度或取消。")
+        } else {
+            format!("正在{stage}，暂时无法{action}。可在「下载任务中心」查看进度或取消。")
+        };
+        self.toast(ctx, text);
+        true
+    }
+
+    pub fn toast(&mut self, ctx: &Context, text: impl Into<String>) {
+        self.toast = Some(Toast {
+            text: text.into(),
+            until: ctx.input(|i| i.time) + 4.5,
+        });
+    }
+
+    fn render_toast(&mut self, ctx: &Context) {
+        let Some(toast) = &self.toast else {
+            return;
+        };
+        if ctx.input(|i| i.time) >= toast.until {
+            self.toast = None;
+            return;
+        }
+        let text = toast.text.clone();
+        egui::Area::new(egui::Id::unique("nscl-toast"))
+            .order(egui::Order::Tooltip)
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -54.0])
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(theme::topbar_bg())
+                    .stroke(egui::Stroke::new(1.0, theme::badge_border()))
+                    .corner_radius(10.0)
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        ui.set_max_width(560.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                            ui.painter()
+                                .circle_filled(rect.center(), 3.5, theme::accent());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(text).size(12.5).color(theme::body_text()),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    });
+            });
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
     }
 }
 
@@ -326,6 +405,7 @@ impl eframe::App for NsclApp {
             ctx.request_screenshot(move |image| save_screenshot(&image));
         }
         self.render_shell(ui, &ctx);
+        self.render_toast(&ctx);
         crate::renderer::record_first_frame(&ctx);
     }
 }

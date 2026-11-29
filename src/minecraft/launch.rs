@@ -1,9 +1,9 @@
 use super::{
     Result,
-    download::{safe_join, validate_id, verified},
+    download::{safe_join, validate_hash, validate_id, verified},
     install::{
-        InstalledVersion, Platform, extract_natives, hidden_command, materialize_assets, plan,
-        read_json, rules_allow,
+        InstalledVersion, Platform, artifact_job, extract_natives, hidden_command,
+        materialize_assets, plan, read_json, rules_allow,
     },
     model::*,
 };
@@ -108,6 +108,47 @@ impl LaunchIdentity {
         })
     }
 }
+/// 资源索引由所有版本共享（`assets/indexes/<id>.json`）。从其他启动器复制过来的
+/// 版本目录往往只带元数据，此时按元数据里的地址补齐，而不是直接判定为损坏。
+fn ensure_asset_index(
+    root: &Path,
+    version: &Version,
+    downloader: &super::Downloader,
+) -> Result<PathBuf> {
+    validate_id(&version.asset_index.id)?;
+    let path = root
+        .join("assets/indexes")
+        .join(format!("{}.json", version.asset_index.id));
+    let artifact = &version.asset_index.artifact;
+    let recorded = validate_hash(&artifact.sha1).is_ok();
+    if recorded && verified(&path, &artifact.sha1, artifact.size)? {
+        return Ok(path);
+    }
+    if artifact.url.is_empty() {
+        return Err(
+            "缺少资源索引，且该版本配置没有提供下载地址；请在下载页重新安装该版本。".into(),
+        );
+    }
+    downloader.check_cancelled()?;
+    downloader.phase("补全资源索引", 1);
+    if recorded {
+        downloader.download(&artifact_job(artifact, path.clone()))?;
+        if !verified(&path, &artifact.sha1, artifact.size)? {
+            return Err("资源索引重新下载后仍未通过校验，请重试或在设置中更换下载源。".into());
+        }
+    } else {
+        // 没有可用的 SHA-1 时只做结构校验，至少让借来的版本配置能够启动。
+        let bytes: Vec<u8> = downloader.fetch(&artifact.url, |bytes| Ok(bytes.to_vec()))?;
+        serde_json::from_slice::<AssetIndex>(&bytes)
+            .map_err(|_| "重新下载的资源索引格式无效，请重试或在设置中更换下载源。")?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("无法创建资源索引目录：{e}"))?;
+        }
+        fs::write(&path, bytes).map_err(|e| format!("写入资源索引失败：{e}"))?;
+    }
+    Ok(path)
+}
+
 pub fn prepare_launch(root: &Path, id: &str, settings: &Settings) -> Result<LaunchPlan> {
     prepare_instance_launch(
         root,
@@ -201,17 +242,7 @@ pub fn prepare_instance_launch_with_downloader(
             ));
         }
     }
-    validate_id(&version.asset_index.id)?;
-    let index_path = root
-        .join("assets/indexes")
-        .join(format!("{}.json", version.asset_index.id));
-    if !verified(
-        &index_path,
-        &version.asset_index.artifact.sha1,
-        version.asset_index.artifact.size,
-    )? {
-        return Err("资源索引损坏，请重新安装/修复。".into());
-    }
+    let index_path = ensure_asset_index(&root, &version, downloader)?;
     let index: AssetIndex = read_json(&index_path)?;
     let game_directory = instance.game_directory(&root)?;
     super::logging::prepare(&root, &version, &client, &game_directory, downloader)?;
@@ -228,14 +259,26 @@ pub fn prepare_instance_launch_with_downloader(
         }
     }
     downloader.phase("校验游戏文件并准备启动", 0);
+    let mut missing = Vec::new();
     for job in &files.jobs {
         downloader.check_cancelled()?;
         if !verified(&job.path, &job.sha1, job.size)? {
-            return Err(format!(
-                "文件缺失或损坏：{}。请在下载页重新安装/修复。",
-                job.path.display()
-            ));
+            missing.push(job.clone());
         }
+    }
+    if !missing.is_empty() {
+        // 从其他启动器搬进来的版本目录通常只带元数据，共享的库与客户端文件并不存在。
+        // 这里先补齐再启动，而不是直接提示「文件缺失」把用户挡在门外。
+        downloader.many(&missing)?;
+        for job in &missing {
+            if !verified(&job.path, &job.sha1, job.size)? {
+                return Err(format!(
+                    "文件缺失或损坏：{}。请检查网络后重试，或在下载页对该版本执行校验 / 修复。",
+                    job.path.display()
+                ));
+            }
+        }
+        downloader.phase("校验游戏文件并准备启动", 0);
     }
     let natives = extract_natives(&root, id, &platform, &files.natives, Some(downloader))?;
     materialize_assets(&root, &version, &index, Some(downloader))?;
