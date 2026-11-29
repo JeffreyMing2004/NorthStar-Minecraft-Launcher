@@ -64,7 +64,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
         if dialog.started {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("正在删除实例文件，请稍候……");
+                ui.label("正在删除实例文件");
             });
         } else {
             ui.checkbox(&mut dialog.acknowledged, "我已了解，确认永久删除此实例");

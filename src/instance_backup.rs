@@ -57,11 +57,11 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
             app::hint(ui, &format!("实际游戏目录：{}", p.display()));
         }
         if dialog.instance.isolation != crate::instances::Isolation::Isolated {
-            ui.label("此实例复用共享/版本目录，备份和恢复会影响使用该目录的其他实例。");
+            ui.label("这个实例用的是共享目录，备份和恢复会连带影响同目录的其他实例。");
         }
         app::hint(
             ui,
-            "包含存档、模组、配置、脚本、资源包、光影、截图及游戏设置等已知内容目录；不包含游戏本体、账号、日志和缓存。自定义根目录内容请另行保存。仅在游戏退出后修改。",
+            "备份存档、模组、配置、脚本、资源包、光影、截图和游戏设置；不含游戏本体、账号、日志、缓存。根目录下自己放的东西要另存。游戏退出后才能改。",
         );
         ui.label("备份保存目录（留空使用启动器数据目录下的 backups）");
         ui.add_enabled(
@@ -119,7 +119,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
                         .range(64..=1_048_576),
                 );
             });
-            ui.label("保留规则仅清理自动备份。最新一份和已固定备份会保留，可能超过容量上限。");
+            ui.label("清理只动自动备份，最新一份和手动固定的不删，所以可能超出容量。");
             ui.horizontal_wrapped(|ui| {
                 if ui.button("保存自动备份设置").clicked() {
                     if let Err(e) = app
@@ -140,7 +140,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
         });
         ui.separator();
         ui.label(format!(
-            "已保留 {} 份备份；恢复点不会自动删除。",
+            "留了 {} 份备份，恢复点不会被自动删。",
             app.service.backup_snapshots.len()
         ));
         egui::ScrollArea::vertical()

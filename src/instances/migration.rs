@@ -87,9 +87,7 @@ pub fn inspect(source: &Path, target: &Path, instance: &Instance, d: &Downloader
     let source = fs::canonicalize(backup::checked(source)?).map_err(|e| e.to_string())?;
     let target = backup::checked(target)?;
     if source.starts_with(&target) || target.starts_with(&source) {
-        return Err(
-            "复制迁入要求来源与目标目录分开，不能相同或互相包含。复用原目录请使用另一选项。".into(),
-        );
+        return Err("来源和目标目录不能相同或互相包含。想就地复用请选另一个选项。".into());
     }
     if !super::list(&source).contains(instance) {
         return Err("来源实例已改变，请重新扫描。".into());

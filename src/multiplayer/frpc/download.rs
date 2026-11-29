@@ -82,7 +82,7 @@ fn install_from(
         report("frpc 已准备好。".into());
         return Ok(path);
     }
-    report("正在获取 FRP 官方下载信息……".into());
+    report("正在获取 FRP 官方下载信息".into());
     let client = client()?;
     let release: Release =
         serde_json::from_slice(&fetch(&client, release_url, 1024 * 1024, cancel)?)
@@ -146,13 +146,13 @@ fn install_from(
         archive: archive.clone(),
         executable: extracted.clone(),
     };
-    report(format!("正在下载 frpc {version}……"));
+    report(format!("正在下载 frpc {version}"));
     let mut response = client
         .get(&asset.browser_download_url)
         .send()
         .map_err(|_| "连接 FRP 官方下载地址失败，请检查网络后重试。")?
         .error_for_status()
-        .map_err(|_| "FRP 官方下载暂不可用，请稍后重试。")?;
+        .map_err(|_| "FRP 官方下载暂时用不了，稍后再试。")?;
     if response.content_length().is_some_and(|n| n != asset.size) {
         return Err("frpc 下载大小与官方发布不一致。".into());
     }
@@ -191,7 +191,7 @@ fn install_from(
         return Err("frpc 下载未通过 SHA-256 校验，请重试。".into());
     }
     check(cancel)?;
-    report("下载完成，正在校验并解压 frpc……".into());
+    report("下载完成，正在校验并解压 frpc".into());
     extract(&archive, &extracted, extension, cancel)?;
     #[cfg(unix)]
     {
@@ -279,7 +279,7 @@ fn fetch(client: &Client, url: &str, limit: u64, cancel: &Arc<AtomicBool>) -> Re
         .send()
         .map_err(|_| "无法连接 FRP 官方下载服务。")?
         .error_for_status()
-        .map_err(|_| "FRP 官方下载服务暂不可用。")?;
+        .map_err(|_| "FRP 官方下载服务暂时用不了。")?;
     let mut bytes = Vec::new();
     response
         .take(limit + 1)

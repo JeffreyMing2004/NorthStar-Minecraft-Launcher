@@ -98,10 +98,10 @@ pub struct Skin {
 
 pub fn png(bytes: &[u8], model: Model) -> Result<Skin> {
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("皮肤文件不能超过 1 MiB。".into());
+        return Err("皮肤不能超过 1 MiB。".into());
     }
     if image::guess_format(bytes).ok() != Some(ImageFormat::Png) {
-        return Err("请选择 PNG 格式的 Minecraft 皮肤。".into());
+        return Err("皮肤得是 PNG。".into());
     }
     let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png);
     let mut limits = image::Limits::default();
@@ -161,7 +161,7 @@ pub fn png(bytes: &[u8], model: Model) -> Result<Skin> {
 }
 
 pub fn read(path: &Path, model: Model) -> Result<(Vec<u8>, Skin)> {
-    let file = std::fs::File::open(path).map_err(|_| "无法读取皮肤文件，请检查路径。")?;
+    let file = std::fs::File::open(path).map_err(|_| "读不到皮肤文件，看看路径对不对。")?;
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -286,7 +286,7 @@ impl SkinClient {
             .get(format!("{}/minecraft/profile", self.base))
             .bearer_auth(&session.access_token)
             .send()
-            .map_err(|_| "获取角色档案失败，请检查网络。")?;
+            .map_err(|_| "拿不到角色档案，检查下网络。")?;
         let profile: Profile = checked_for(response, "角色")?
             .json()
             .map_err(|_| "角色档案格式无效。")?;
@@ -330,7 +330,7 @@ impl SkinClient {
             .client
             .get(url)
             .send()
-            .map_err(|_| format!("下载{kind}失败，请稍后重试。"))?;
+            .map_err(|_| format!("下载{kind}失败，稍后再试。"))?;
         let mut bytes = Vec::new();
         checked_for(response, kind)?
             .take(MAX_BYTES + 1)
@@ -392,7 +392,7 @@ impl SkinClient {
                     .part("file", file),
             )
             .send()
-            .map_err(|_| "上传皮肤失败，请检查网络后重试。")?;
+            .map_err(|_| "皮肤没传上去，检查网络再试。")?;
         checked(response)?;
         Ok(())
     }
@@ -466,7 +466,7 @@ impl LittleskinClient {
         let texture = textures
             .textures
             .get("SKIN")
-            .ok_or_else(|| "该玩家在 LittleSkin 上没有已上传的皮肤。".to_string())?;
+            .ok_or_else(|| "这个玩家在 LittleSkin 没传过皮肤。".to_string())?;
         let model = if texture
             .metadata
             .as_ref()
@@ -487,7 +487,7 @@ impl LittleskinClient {
         let cape = textures
             .textures
             .get("CAPE")
-            .ok_or_else(|| "该玩家在 LittleSkin 上没有披风。".to_string())?;
+            .ok_or_else(|| "这个玩家在 LittleSkin 没有披风。".to_string())?;
         cape_png(&self.texture(&cape.url)?)
     }
 
@@ -500,7 +500,7 @@ impl LittleskinClient {
             ))
             .json(&[name])
             .send()
-            .map_err(|_| "连接 LittleSkin 失败，请检查网络。")?;
+            .map_err(|_| "连不上 LittleSkin，检查下网络。")?;
         let entries: Vec<LittleskinEntry> = checked_littleskin(response)?
             .json()
             .map_err(|_| "LittleSkin 返回的玩家资料格式无效。")?;
@@ -523,7 +523,7 @@ impl LittleskinClient {
                     self.base
                 ))
                 .send()
-                .map_err(|_| "读取 LittleSkin 皮肤资料失败，请稍后重试。")?,
+                .map_err(|_| "读取 LittleSkin 皮肤资料失败，稍后再试。")?,
         )?
         .json()
         .map_err(|_| "LittleSkin 皮肤资料格式无效。")?;
@@ -534,7 +534,7 @@ impl LittleskinClient {
             .properties
             .iter()
             .find(|property| property.name == "textures")
-            .ok_or_else(|| "该玩家在 LittleSkin 上没有已上传的皮肤。".to_string())?;
+            .ok_or_else(|| "这个玩家在 LittleSkin 没传过皮肤。".to_string())?;
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(property.value.trim().as_bytes())
             .map_err(|_| "LittleSkin 皮肤资料编码无效。")?;
@@ -563,7 +563,7 @@ impl LittleskinClient {
             .client
             .get(url)
             .send()
-            .map_err(|_| "下载 LittleSkin 皮肤失败，请稍后重试。")?;
+            .map_err(|_| "下载 LittleSkin 皮肤失败，稍后再试。")?;
         let mut bytes = Vec::new();
         checked_littleskin(response)?
             .take(MAX_BYTES + 1)
@@ -580,7 +580,7 @@ fn checked_littleskin(response: Response) -> Result<Response> {
     }
     Err(match status.as_u16() {
         404 | 204 => "LittleSkin 上没有这个玩家的皮肤。".into(),
-        429 => "LittleSkin 请求过于频繁，请稍后重试。".into(),
+        429 => "LittleSkin 限流了，等会儿再试。".into(),
         code => format!("LittleSkin 请求失败（HTTP {code}）。"),
     })
 }
@@ -673,7 +673,7 @@ fn checked_for(response: Response, kind: &str) -> Result<Response> {
         400 => format!("{kind}选择无效，请刷新列表后重试。"),
         401 => format!("{kind}服务登录已过期，请重新登录后重试。"),
         403 => format!("{kind}服务拒绝访问，请检查账号授权或联系启动器维护者。"),
-        429 => format!("{kind}操作过于频繁，请稍后重试。"),
+        429 => format!("{kind}操作过于频繁，稍后再试。"),
         _ => format!("{kind}服务请求失败（HTTP {}）。", status.as_u16()),
     })
 }

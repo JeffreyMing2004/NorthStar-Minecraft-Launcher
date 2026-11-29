@@ -28,7 +28,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
                     if info.proxy_related && app.settings.source.proxy_mode == ProxyMode::System {
                         direct = ui
                             .button("切换直连并重试")
-                            .on_hover_text("本次运行使用直连；需要长期生效时请在设置中保存。")
+                            .on_hover_text("只对这次运行生效，想长期直连去设置里保存。")
                             .clicked();
                     }
                 }

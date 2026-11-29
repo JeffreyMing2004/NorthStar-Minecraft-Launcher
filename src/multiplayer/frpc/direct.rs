@@ -151,7 +151,7 @@ impl RelayClient {
                 "无法连接本机 {game_port} 端口，请先启动游戏并在该端口对局域网开放。"
             ));
         }
-        (options.report)("正在随机测速北京、广州、杭州和上海节点……".into());
+        (options.report)("正在随机测速北京、广州、杭州和上海节点".into());
         let nodes: Vec<NodeInfo> = self.frpc_json(Method::GET, "v1/frpc/nodes", vec![])?;
         let results = measure_nodes(&nodes, &options.cancel)?;
         let mut candidates: Vec<_> = results.iter().map(|r| r.node.id.clone()).collect();
@@ -191,7 +191,7 @@ impl RelayClient {
                 return Err(error);
             }
             (options.report)(format!(
-                "正在启动 {} 节点的 frpc 隧道……",
+                "正在启动 {} 节点的 frpc 隧道",
                 lease.route.info.name
             ));
             match FrpcProcess::start(
@@ -236,7 +236,7 @@ impl RelayClient {
                 }
             }
         }
-        Err("可用 frpc 隧道启动失败，请稍后重试或联系管理员。".into())
+        Err("可用 frpc 隧道启动失败，稍后再试或联系管理员。".into())
     }
     fn finish_host(
         &self,
@@ -546,8 +546,8 @@ fn frpc_error(status: u16) -> String {
         401 | 403 => "房间管理连接已失效，请重新创建房间。",
         404 => "frpc 房间不存在或已关闭。",
         409 => "28 个开房名额或可用隧道已用完，请等待房间关闭后重试。",
-        429 => "联机连接数已达上限，请稍后重试。",
-        503 => "管理员尚未配置 frpc 节点，或授权服务暂不可用。",
+        429 => "联机连接数已达上限，稍后再试。",
+        503 => "管理员尚未配置 frpc 节点，或授权服务暂时用不了。",
         _ => "frpc 授权服务请求失败。",
     }
     .into()

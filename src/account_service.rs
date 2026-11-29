@@ -139,9 +139,9 @@ impl AccountService {
         self.browser_opening = false;
         self.error = None;
         self.status = if redirect.is_some() {
-            "正在准备 Microsoft 浏览器登录……"
+            "正在准备 Microsoft 浏览器登录"
         } else {
-            "正在申请 Microsoft 设备代码……"
+            "正在申请 Microsoft 设备代码"
         }
         .into();
         self.cancel = Arc::new(AtomicBool::new(false));
@@ -211,7 +211,7 @@ impl AccountService {
         };
         let url = url.to_owned();
         self.browser_opening = true;
-        self.status = "正在打开系统默认浏览器……".into();
+        self.status = "正在打开系统默认浏览器".into();
         let (sender, login, ctx) = (self.sender.clone(), self.cancel.clone(), ctx.clone());
         std::thread::spawn(move || {
             if login.load(Ordering::Relaxed) {
@@ -225,7 +225,7 @@ impl AccountService {
     pub fn copy_login_link(&mut self, ctx: &egui::Context) {
         if let Some(url) = self.login_url() {
             ctx.copy_text(url.to_owned());
-            self.status = "登录链接已复制，请粘贴到浏览器地址栏，完成授权后返回启动器。".into();
+            self.status = "链接复制好了，粘到浏览器里授权，完事回启动器。".into();
         }
     }
     fn login_url(&self) -> Option<&str> {
@@ -242,7 +242,7 @@ impl AccountService {
                         continue;
                     }
                     self.prompt = Some(prompt);
-                    self.status = "请在 Microsoft 官方页面输入设备代码并完成授权。".into();
+                    self.status = "在微软页面里输设备代码，完成授权。".into();
                 }
                 Event::Browser(prompt) => {
                     if self.cancel.load(Ordering::Relaxed) {
@@ -263,7 +263,9 @@ impl AccountService {
                     }
                     self.browser_opening = false;
                     self.status = match result {
-                        Ok(()) => "已请求打开默认浏览器，请完成 Microsoft 授权。若未显示，可重新打开或复制登录链接。".into(),
+                        Ok(()) => {
+                            "已经叫了默认浏览器，去完成微软授权。没弹出来就重开或复制链接。".into()
+                        }
                         Err(error) => format!("无法自动打开浏览器：{error}"),
                     };
                 }
@@ -303,7 +305,7 @@ impl AccountService {
     }
     pub fn select(&mut self, id: &str, settings: &mut Settings) -> Result<(), String> {
         if self.pending {
-            return Err("请先完成或取消登录。".into());
+            return Err("先把这次登录做完或取消。".into());
         }
         let online = self
             .list
@@ -321,7 +323,7 @@ impl AccountService {
     }
     pub fn add_offline(&mut self, name: &str, settings: &mut Settings) -> Result<(), String> {
         if self.pending {
-            return Err("请先完成或取消登录。".into());
+            return Err("先把这次登录做完或取消。".into());
         }
         let mut list = self.list.clone();
         list.add_offline(name)?;
@@ -334,7 +336,7 @@ impl AccountService {
     }
     pub fn remove(&mut self, id: &str, settings: &mut Settings) -> Result<(), String> {
         if self.pending {
-            return Err("请先完成或取消登录。".into());
+            return Err("先把这次登录做完或取消。".into());
         }
         let online = self
             .list
@@ -398,7 +400,7 @@ mod tests {
                 expires: Instant::now() + std::time::Duration::from_secs(600),
             }),
             browser_opening: true,
-            status: "正在打开系统默认浏览器……".into(),
+            status: "正在打开系统默认浏览器".into(),
             error: None,
             sessions: BTreeMap::new(),
             external_sessions: BTreeMap::new(),
@@ -416,7 +418,7 @@ mod tests {
             .sender
             .send(Event::BrowserOpened {
                 login: service.cancel.clone(),
-                result: Err("系统错误 1155；请复制登录链接到浏览器中打开。".into()),
+                result: Err("系统错误 1155，把登录链接复制到浏览器打开。".into()),
             })
             .unwrap();
         let ctx = egui::Context::default();
@@ -441,7 +443,7 @@ mod tests {
         let mut service = waiting_login();
         service
             .sender
-            .send(Event::Status("正在验证 Xbox 身份……".into()))
+            .send(Event::Status("正在验证 Xbox 身份".into()))
             .unwrap();
         service
             .sender
@@ -451,7 +453,7 @@ mod tests {
             })
             .unwrap();
         service.poll(&mut Settings::default(), &egui::Context::default());
-        assert_eq!(service.status, "正在验证 Xbox 身份……");
+        assert_eq!(service.status, "正在验证 Xbox 身份");
         assert!(service.login_url().is_none());
         assert!(!service.browser_opening);
     }
@@ -474,7 +476,7 @@ mod tests {
                 })
                 .unwrap();
             service.poll(&mut Settings::default(), &egui::Context::default());
-            assert_eq!(service.status, "正在打开系统默认浏览器……");
+            assert_eq!(service.status, "正在打开系统默认浏览器");
             assert!(service.browser_opening);
         }
     }

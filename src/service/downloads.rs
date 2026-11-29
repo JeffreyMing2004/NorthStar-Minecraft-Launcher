@@ -205,7 +205,7 @@ fn execute(
                 ),
                 InstallPlan::Pack(p) => (
                     content::install_pack_with_id(root, &p, settings, d, &pack_instance)?,
-                    format!("整合包 {} 安装完成，可在开始页启动。", p.name),
+                    format!("整合包 {} 装好了，回开始页就能启动。", p.name),
                 ),
             };
             Ok(Event::Content(ContentEvent::Installed(instance, message)))

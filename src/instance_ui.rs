@@ -694,10 +694,10 @@ fn details(
         if modded {
             crate::instance_mods::show(ui, app, instance, editable);
         } else {
-            app::body(ui, "此实例未安装 Forge、Fabric 或 NeoForge，无法加载模组。");
+            app::body(ui, "这个实例没装加载器，加不了模组。");
             app::hint(
                 ui,
-                "先在 Minecraft 下载页安装带加载器的版本，它会创建可安装模组的实例。",
+                "去下载页装个带加载器的版本，那样建出来的实例才能加模组。",
             );
         }
         return;
@@ -829,9 +829,9 @@ fn details(
         app::hint(
             ui,
             if app.service.game.is_some() {
-                "游戏正在运行，涉及写入的操作会先给出提示。"
+                "游戏在跑，会写文件的操作会先提醒。"
             } else {
-                "任务进行中，涉及写入的操作会先给出提示，可随时取消当前任务。"
+                "任务在跑，会写文件的操作会先提醒；任务随时能取消。"
             },
         );
     }

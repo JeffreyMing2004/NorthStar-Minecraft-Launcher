@@ -169,7 +169,7 @@ impl CredentialStore for SystemVault {
     fn remove(&self, id: &str) -> Result<()> {
         match credential_entry(id)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(_) => Err("无法移除系统登录凭据，请稍后重试。".into()),
+            Err(_) => Err("无法移除系统登录凭据，稍后再试。".into()),
         }
     }
 }

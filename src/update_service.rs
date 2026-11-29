@@ -53,7 +53,7 @@ impl UpdateService {
         self.started = true;
         self.busy = true;
         self.ready = None;
-        self.status = "正在检查 GitHub Releases……".into();
+        self.status = "正在检查 GitHub Releases".into();
         let (sender, ctx) = (self.sender.clone(), ctx.clone());
         std::thread::spawn(move || {
             let _ = sender.send(Event::Checked(updater::check()));
@@ -71,7 +71,7 @@ impl UpdateService {
         self.downloading = true;
         self.ready = None;
         self.cancel = Arc::new(AtomicBool::new(false));
-        self.status = "正在下载并校验更新……".into();
+        self.status = "正在下载并校验更新".into();
         let (sender, ctx, cancel) = (self.sender.clone(), ctx.clone(), self.cancel.clone());
         std::thread::spawn(move || {
             let result = updater::download(&release, &cancel, |done, total| {

@@ -180,7 +180,7 @@ fn offline_cape_tab_explains_login_without_starting_network_work() {
     let output = ctx.run_ui(RawInput::default(), |ui| {
         crate::pages::account(ui, &mut app)
     });
-    crate::service::tests::text_rect(&output, "请先选择 Microsoft 正版账号。");
+    crate::service::tests::text_rect(&output, "先切到正版账号。");
     output.drop_without_applying_deltas();
     assert!(!app.capes.pending && !app.skin.pending && !app.accounts.pending);
 }
@@ -271,7 +271,7 @@ fn offline_cape_panel_shows_the_littleskin_preview_and_respects_the_switch() {
     });
     crate::service::tests::text_rect(
         &output,
-        "已在「设置 → 下载与网络」关闭从 LittleSkin 读取皮肤，离线账号不显示披风。",
+        "「设置 → 下载与网络」里关掉了 LittleSkin，所以没有披风可看。",
     );
     output.drop_without_applying_deltas();
 }

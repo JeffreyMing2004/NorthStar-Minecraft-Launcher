@@ -38,7 +38,7 @@ struct Events {
 impl RelayClient {
     /// Select a healthy coordinator before creating a room, so retrying cannot allocate twice.
     pub fn available(endpoints: &[&str]) -> Result<Self> {
-        let mut error = "联机服务暂不可用，请稍后重试。".into();
+        let mut error = "联机服务暂时用不了，稍后再试。".into();
         for endpoint in endpoints {
             match Self::public(endpoint).and_then(|client| {
                 client.check_service()?;
@@ -434,8 +434,8 @@ fn check(response: Response) -> Result<Response> {
         404 => "房间不存在、已关闭或不属于当前账号。",
         409 => "此账号已有创建的房间，请先关闭原房间或等待一分钟后重试。",
         410 => "联机连接已关闭。",
-        429 => "联机连接数或缓冲区已满，请稍后重试。",
-        503 => "联机服务或凭证文件暂不可用，请联系管理员。",
+        429 => "联机连接数或缓冲区已满，稍后再试。",
+        503 => "联机服务或凭证文件暂时用不了，请联系管理员。",
         _ => "联机服务请求失败。",
     }
     .into())

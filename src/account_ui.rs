@@ -73,7 +73,7 @@ fn saved_accounts(ui: &mut Ui, app: &mut NsclApp) {
                     .color(theme::heading()),
             );
             ui.add_space(8.0);
-            app::hint(ui, "添加账号后，在这里切换你的游戏身份。");
+            app::hint(ui, "添加账号后，在这里切换身份。");
         });
         ui.add_space(46.0);
         return;
@@ -159,12 +159,12 @@ fn saved_accounts(ui: &mut Ui, app: &mut NsclApp) {
         app.service.error = Some(error);
     }
     ui.add_space(8.0);
-    app::hint(ui, "正版验证失败时不会自动切换为离线身份。");
+    app::hint(ui, "正版验证失败不会自动转成离线。");
 }
 
 fn login(ui: &mut Ui, app: &mut NsclApp) {
     theme::section_heading(ui, "添加账号", theme::Icon::User);
-    app::body(ui, "登录 Microsoft 或外置认证账号，或创建独立的离线账号。");
+    app::body(ui, "登录正版或外置认证账号，也可以建个离线账号。");
     ui.add_space(24.0);
     let editable = !app.accounts.pending && !app.service.busy() && app.service.game.is_none();
     ui.add_enabled_ui(editable, |ui| {
@@ -177,7 +177,7 @@ fn login(ui: &mut Ui, app: &mut NsclApp) {
         }
         ui.add_space(theme::CONTROL_GAP);
         egui::CollapsingHeader::new("其他登录方式").show(ui, |ui| {
-            if ui.button("设备代码登录（需应用启用对应流程）").clicked() {
+            if ui.button("设备代码登录（要应用开了这个流程）").clicked() {
                 app.accounts
                     .login_device(&app.settings.microsoft_client_id, ui.ctx());
             }
@@ -196,7 +196,7 @@ fn login(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(8.0);
         app::hint(
             ui,
-            "玩家名为 1–16 位英文字母、数字或下划线。离线账号无法进入要求正版认证的服务器。",
+            "名字 1–16 位，字母、数字或下划线。离线账号进不了要正版验证的服务器。",
         );
         if create {
             match app
@@ -211,7 +211,7 @@ fn login(ui: &mut Ui, app: &mut NsclApp) {
     ui.add_space(12.0);
     app::hint(
         ui,
-        "密码只在 Microsoft 官方网页输入；启动器将刷新令牌保存在系统凭据库。切换到「皮肤与预览」可管理角色皮肤。",
+        "密码只在微软网页里输，启动器只把刷新令牌存进系统凭据库。皮肤在「皮肤与预览」里管。",
     );
     if app.accounts.pending {
         ui.add_space(20.0);
@@ -221,7 +221,7 @@ fn login(ui: &mut Ui, app: &mut NsclApp) {
                 .corner_radius(10.0)
                 .inner_margin(20)
                 .show(ui, |ui| {
-                    app::body(ui, "在 Microsoft 官方网页完成登录与授权，然后返回启动器。");
+                    app::body(ui, "在微软网页登完、授权，再回启动器。");
                     ui.add_space(12.0);
                     theme::toolbar(ui, |ui| {
                         if ui
@@ -240,11 +240,11 @@ fn login(ui: &mut Ui, app: &mut NsclApp) {
                     ui.add_space(10.0);
                     app::hint(
                         ui,
-                        "浏览器未弹出时，可复制链接到浏览器地址栏。请保持启动器打开。",
+                        "浏览器没弹出来，就把链接复制到地址栏。别关启动器。",
                     );
                     app::hint(
                         ui,
-                        "若 Edge 提示现有实例以管理员权限运行，请保存网页后按提示以普通权限重启 Edge。",
+                        "Edge 提示已有实例用了管理员权限时，先保存网页，再按提示用普通权限重开 Edge。",
                     );
                     ui.add_space(10.0);
                     let remaining = prompt

@@ -238,7 +238,7 @@ impl CurseForge {
         version.changelog =
             match self.get::<String>(&format!("/mods/{project}/files/{file}/changelog"), &[]) {
                 Ok(changelog) => plain_changelog(&changelog.data),
-                Err(error) => format!("更新日志暂不可用：{error}"),
+                Err(error) => format!("更新日志暂时用不了：{error}"),
             };
         Ok(version)
     }

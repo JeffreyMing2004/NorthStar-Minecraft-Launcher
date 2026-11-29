@@ -59,7 +59,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
                 if ui.button("暂停后续队列").clicked() {
                     app.service.queue.enabled = false;
                 }
-                ui.label("重启后手动继续；实例变更后需要重新确认安装方案。");
+                ui.label("重启后要手动继续；实例改过的话得重新确认方案。");
             });
             egui::CollapsingHeader::new("加入游戏安装任务").show(ui, |ui| {
                 if app.service.versions.is_empty()
@@ -107,7 +107,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
             });
             ui.separator();
             if app.service.queue.items.is_empty() {
-                ui.label("暂无安装记录。");
+                ui.label("还没有安装记录。");
             }
             for item in app.service.queue.items.iter().rev() {
                 ui.push_id(&item.id, |ui| {

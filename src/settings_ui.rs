@@ -8,7 +8,7 @@ use egui::{FontId, RichText, Ui, Vec2};
 pub fn show(ui: &mut Ui, app: &mut NsclApp) {
     if app.service.busy() {
         theme::card(24).show(ui, |ui| {
-            app::hint(ui, "后台任务进行中，完成或取消后可修改设置。");
+            app::hint(ui, "有任务在跑，结束或取消后才能改设置。");
             task_status(ui, app);
         });
         return;
@@ -22,7 +22,7 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
                 ui.set_min_width(width);
                 ui.add(
                     egui::Label::new(
-                        RichText::new("修改后保存，应用到下一次启动。")
+                        RichText::new("保存后生效，个别设置要下次启动才算。")
                             .size(13.0)
                             .color(theme::muted()),
                     )
@@ -72,13 +72,20 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
             });
             egui::CollapsingHeader::new("外观与辅助功能").show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    for (value,label) in [(crate::store::ThemeChoice::Dark,"深色"),(crate::store::ThemeChoice::Light,"浅色"),(crate::store::ThemeChoice::HighContrast,"高对比度")] {
-                        ui.selectable_value(&mut app.settings.appearance.theme,value,label);
+                    for (value, label) in [
+                        (crate::store::ThemeChoice::Dark, "深色"),
+                        (crate::store::ThemeChoice::Light, "浅色"),
+                        (crate::store::ThemeChoice::HighContrast, "高对比度"),
+                    ] {
+                        ui.selectable_value(&mut app.settings.appearance.theme, value, label);
                     }
                 });
-                ui.add(egui::Slider::new(&mut app.settings.appearance.scale,0.75..=1.75).text("界面与字体缩放"));
-                ui.checkbox(&mut app.settings.appearance.reduced_motion,"减少界面动画");
-                ui.label("Tab / Shift+Tab 在控件间移动，Enter / 空格激活；F1 查看快捷键，Ctrl+0 恢复 100% 缩放。");
+                ui.add(
+                    egui::Slider::new(&mut app.settings.appearance.scale, 0.75..=1.75)
+                        .text("界面与字体缩放"),
+                );
+                ui.checkbox(&mut app.settings.appearance.reduced_motion, "减少界面动画");
+                ui.label("Tab 换焦点，Enter 或空格按下，F1 看全部快捷键，Ctrl+0 把缩放调回 100%。");
             });
         });
 }
@@ -136,7 +143,7 @@ fn java(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
         app::hint(
             ui,
-            "默认按实例要求自动选择已安装的 Java 主版本和架构；点击「浏览…」或直接输入路径即可自己添加任意 Java。",
+            "默认按实例需要挑已装的 Java；也可以点「浏览…」或直接填路径，换哪个都行。",
         );
         ui.add_space(12.0);
         theme::toolbar(ui, |ui| {
@@ -162,7 +169,7 @@ fn java(ui: &mut Ui, app: &mut NsclApp) {
             ui.add_space(12.0);
             egui::ComboBox::from_id_salt("detected-java")
                 .width(width)
-                .selected_text("从检测到的 Java 中选择……")
+                .selected_text("从检测到的 Java 中选择")
                 .show_ui(ui, |ui| {
                     for runtime in &app.service.java_runtimes {
                         if ui
@@ -217,7 +224,7 @@ fn java(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
         app::hint(
             ui,
-            "下载 Eclipse Temurin JRE，校验后安装到启动器数据目录，启用自动选择后即可匹配。支持 Windows。",
+            "下载 Temurin JRE 装进启动器目录，开了自动选择就会用它。只支持 Windows。",
         );
         if !app.service.java_status.is_empty() {
             ui.add_space(10.0);
@@ -265,12 +272,12 @@ fn memory(ui: &mut Ui, app: &mut NsclApp) {
                             .color(theme::accent()),
                     );
                     ui.add_space(10.0);
-                    app::hint(ui, "启动时按可用物理内存重新计算，并为系统保留空间。");
+                    app::hint(ui, "每次启动按可用内存重算，给系统留一点。");
                 }
                 Err(error) => app::hint(ui, &error),
             }
         } else {
-            app::hint(ui, "范围 1024–32768 MiB；实例的单独配置优先于此处设置。");
+            app::hint(ui, "1024–32768 MiB。实例里单独设过内存的，以实例为准。");
         }
     });
 }
@@ -308,7 +315,7 @@ fn directories(ui: &mut Ui, app: &mut NsclApp) {
                 match crate::store::add_game_directory(&mut app.settings, &app.new_game_directory) {
                     Ok(()) => {
                         app.new_game_directory.clear();
-                        app.save_status = "目录已添加并选中，保存设置后应用。".into();
+                        app.save_status = "已添加并选中，保存后生效。".into();
                     }
                     Err(error) => app.save_status = error,
                 }
@@ -317,12 +324,9 @@ fn directories(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
         app::hint(
             ui,
-            "默认使用启动器所在目录；目录中已有 .minecraft 文件夹时优先使用它。可直接添加 .minecraft 路径，切换不会移动或删除已有文件。",
+            "默认用启动器所在目录，里面有 .minecraft 就优先用它。切目录不会搬动或删除已有文件。",
         );
-        app::hint(
-            ui,
-            "保存后扫描 versions 目录，自动识别其他启动器安装的已有版本。",
-        );
+        app::hint(ui, "保存后会扫 versions 目录，认出别的启动器装过的版本。");
         app::hint(
             ui,
             &format!(
@@ -343,7 +347,7 @@ fn directories(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
         app::hint(
             ui,
-            "仅用于新安装版本与新建实例。隔离模式分别保存存档、模组、配置和截图；共享模式共用当前游戏根目录。已有实例可在「管理实例 → 配置」修改，整合包始终隔离。",
+            "只影响新装的版本和新建实例。隔离＝每个实例各存一份存档和模组；共享＝全放游戏根目录。老实例到「管理实例 → 配置」改，整合包固定隔离。",
         );
     });
 }
@@ -377,7 +381,7 @@ fn network(ui: &mut Ui, app: &mut NsclApp) {
         if app.settings.source.kind == crate::minecraft::SourceKind::Auto {
             app::hint(
                 ui,
-                "自动模式依次尝试 BMCLAPI（bangbang93）、minguncle 和官方源；连接失败或校验不通过时切换到下一来源。",
+                "自动模式按 BMCLAPI、minguncle、官方源顺序试，连不上或校验不过就换下一个。",
             );
         } else {
             ui.checkbox(
@@ -399,7 +403,7 @@ fn network(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
         app::hint(
             ui,
-            "直连仅影响游戏下载、加载器与 Modrinth 请求，不修改系统代理设置。",
+            "只作用于游戏下载、加载器和 Modrinth 请求，不动系统代理。",
         );
         ui.add_space(16.0);
         ui.checkbox(
@@ -409,7 +413,7 @@ fn network(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
         app::hint(
             ui,
-            "按玩家名向 littleskin.cn 查询已上传的皮肤，仅发送名字本身，不含任何账号凭据；关闭后离线账号显示本地预览或默认皮肤。",
+            "拿玩家名去 littleskin.cn 查皮肤，只发名字，不带任何账号信息。关掉后离线账号只显示本地预览或默认皮肤。",
         );
     });
 }
@@ -453,7 +457,7 @@ fn save(app: &mut NsclApp) {
                 app.service.refresh(&app.settings);
                 app.service.invalidate_versions();
                 app.service.notice.clear();
-                "设置已保存，新任务将使用当前下载源和游戏目录。".to_owned()
+                "已保存，新任务会用这个下载源和游戏目录。".to_owned()
             }
             Err(e) => e,
         };
@@ -493,7 +497,7 @@ fn banner(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(12.0);
         match app.settings.appearance.banner.style {
             BannerStyle::Builtin => {
-                app::hint(ui, "显示内置的山脊插画；想换色调可直接修改下方的主题色。");
+                app::hint(ui, "内置的山脊插画，想换色调就改下面的主题色。");
             }
             BannerStyle::Image => {
                 ui.horizontal(|ui| {
@@ -521,10 +525,7 @@ fn banner(ui: &mut Ui, app: &mut NsclApp) {
                     }
                 });
                 ui.add_space(10.0);
-                app::hint(
-                    ui,
-                    "图片按 cover 方式铺满横幅（居中裁切），左侧自动加暗以保证标题可读。",
-                );
+                app::hint(ui, "图片居中裁切铺满，左侧自动压暗，标题看得清。");
             }
             BannerStyle::Solid => {
                 ui.horizontal(|ui| {
@@ -553,7 +554,7 @@ fn banner(ui: &mut Ui, app: &mut NsclApp) {
                     }
                 });
                 ui.add_space(10.0);
-                app::hint(ui, "纯色背景会叠加一点斜向渐变和同色系月亮，避免整块死板。");
+                app::hint(ui, "纯色底上加了点渐变和月亮，不会是一整块死色。");
             }
         }
         ui.add_space(14.0);
@@ -567,10 +568,7 @@ fn banner(ui: &mut Ui, app: &mut NsclApp) {
             });
         });
         ui.add_space(10.0);
-        app::hint(
-            ui,
-            "主题色影响按钮、导航高亮和横幅的月色光晕；关闭后跟随深色 / 浅色 / 高对比度主题。",
-        );
+        app::hint(ui, "影响按钮、导航高亮和横幅光晕；关掉就跟着主题走。");
         let banner = app.settings.appearance.banner.clone();
         app.banner.sync(&banner, ui.ctx());
         if !app.banner.error().is_empty() {

@@ -131,7 +131,7 @@ impl CapeView {
                             self.set_capes(capes, status);
                             accounts.accept(session);
                         }
-                        Ok(_) => self.status = "披风结果与当前账号不一致，请刷新。".into(),
+                        Ok(_) => self.status = "返回的披风不是当前账号的，刷新一下。".into(),
                         Err(error) => self.status = error,
                     }
                 }
@@ -191,7 +191,7 @@ impl CapeView {
         };
         let name = cape.name.clone();
         if cape.pixels.is_none() {
-            self.status = format!("正在从 LittleSkin 读取「{name}」的披风……");
+            self.status = format!("正在从 LittleSkin 读取「{name}」的披风");
         }
         self.pending = true;
         self.requested = true;
@@ -242,8 +242,8 @@ impl CapeView {
         self.pending = true;
         self.requested = true;
         self.status = match command {
-            Command::Refresh => "正在加载账号披风……",
-            Command::Select(_) => "正在切换披风……",
+            Command::Refresh => "正在加载账号披风",
+            Command::Select(_) => "正在切换披风",
         }
         .into();
         let (generation, cancel, sender, ctx) = (
@@ -269,7 +269,7 @@ impl CapeView {
                     Command::Refresh => client.capes(&session)?,
                     Command::Select(id) => client
                         .select_cape(&session, id.as_deref())
-                        .map_err(|error| format!("{error} 请刷新列表确认当前披风。"))?,
+                        .map_err(|error| format!("{error} 刷新看看现在用的是哪件。"))?,
                 };
                 let status = match command {
                     Command::Refresh => format!("已加载 {} 件账号披风。", capes.len()),
@@ -395,13 +395,13 @@ impl CapeView {
                                     }
                                     if let Some(error) = &entry.error {
                                         ui.label(
-                                            RichText::new("预览暂不可用")
+                                            RichText::new("预览暂时用不了")
                                                 .color(theme::muted())
                                                 .size(12.0),
                                         )
                                         .on_hover_text(error);
                                     } else if entry.pixels.is_none() {
-                                        app::hint(ui, "正在加载预览……");
+                                        app::hint(ui, "正在加载预览");
                                     }
                                 },
                             );
@@ -481,18 +481,12 @@ pub fn controls(ui: &mut Ui, app: &mut app::NsclApp) {
             littleskin_panel(ui, app, &name);
             return;
         }
-        app::hint(
-            ui,
-            "显示当前正版账号拥有的全部披风，点击行末的圆形选择框即可使用。",
-        );
+        app::hint(ui, "这里列出这个账号的披风，点行尾的圆框换上。");
         ui.add_space(16.0);
-        app::body(ui, "请先选择 Microsoft 正版账号。");
+        app::body(ui, "先切到正版账号。");
         return;
     }
-    app::hint(
-        ui,
-        "显示当前正版账号拥有的全部披风，点击行末的圆形选择框即可使用。",
-    );
+    app::hint(ui, "这里列出这个账号的披风，点行尾的圆框换上。");
     ui.add_space(16.0);
     let editable = !app.capes.pending && !app.accounts.pending && !app.skin.pending;
     let mut command = None;
@@ -523,7 +517,7 @@ pub fn controls(ui: &mut Ui, app: &mut app::NsclApp) {
 fn littleskin_panel(ui: &mut Ui, app: &mut app::NsclApp, name: &str) {
     app::hint(
         ui,
-        "离线账号没有正版披风列表，这里显示 LittleSkin 上该玩家的披风；游戏内显示需服务器安装 CustomSkinLoader 等皮肤站模组。",
+        "离线账号没有官方披风列表，这里显示 LittleSkin 上这个玩家的披风；游戏里要服务器装了 CustomSkinLoader 之类的模组才显示。",
     );
     ui.add_space(16.0);
     let enabled = app.settings.littleskin_skins;
@@ -549,7 +543,7 @@ fn littleskin_panel(ui: &mut Ui, app: &mut app::NsclApp, name: &str) {
     if !enabled {
         app::body(
             ui,
-            "已在「设置 → 下载与网络」关闭从 LittleSkin 读取皮肤，离线账号不显示披风。",
+            "「设置 → 下载与网络」里关掉了 LittleSkin，所以没有披风可看。",
         );
         return;
     }
@@ -575,7 +569,7 @@ fn littleskin_panel(ui: &mut Ui, app: &mut app::NsclApp, name: &str) {
                 let detail = if cape.pixels.is_some() {
                     format!("{name} 在 LittleSkin 上装备的披风（只读）")
                 } else if pending {
-                    format!("{name}：正在读取 LittleSkin 披风……")
+                    format!("{name}：正在读取 LittleSkin 披风")
                 } else {
                     format!("{name}：没有可显示的披风")
                 };

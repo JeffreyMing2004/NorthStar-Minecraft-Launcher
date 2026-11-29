@@ -265,11 +265,11 @@ pub fn show(ui: &mut Ui, root: &Path, instance: &Instance, browser: &mut Browser
     }
     browser.request(ui.ctx(), &path);
     let Some((loaded, result)) = &browser.data else {
-        app::hint(ui, "正在读取目录……");
+        app::hint(ui, "正在读取目录");
         return;
     };
     if loaded != &path {
-        app::hint(ui, "正在读取目录……");
+        app::hint(ui, "正在读取目录");
         return;
     }
     let listing = match result {

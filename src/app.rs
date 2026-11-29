@@ -165,10 +165,7 @@ impl NsclApp {
     /// 而不是整片置灰让人以为界面卡死。返回 true 表示当前操作被拦下了。
     pub fn blocked(&mut self, ctx: &Context, action: &str) -> bool {
         if self.service.game.is_some() {
-            self.toast(
-                ctx,
-                format!("游戏正在运行，暂时无法{action}。请先退出游戏。"),
-            );
+            self.toast(ctx, format!("游戏还在跑，不能{action}。先退出游戏。"));
             return true;
         }
         if !self.service.busy() {
@@ -176,9 +173,9 @@ impl NsclApp {
         }
         let stage = self.service.progress.stage.trim().to_owned();
         let text = if stage.is_empty() {
-            format!("当前任务尚未结束，暂时无法{action}。可在「下载任务中心」查看进度或取消。")
+            format!("任务还没跑完，不能{action}。进度和取消都在「下载任务中心」。")
         } else {
-            format!("正在{stage}，暂时无法{action}。可在「下载任务中心」查看进度或取消。")
+            format!("正在{stage}，这会儿不能{action}。进度和取消都在「下载任务中心」。")
         };
         self.toast(ctx, text);
         true
@@ -285,7 +282,7 @@ impl eframe::App for NsclApp {
             self.service.pending_java_launch = None;
             if self.service.work_pending() {
                 ui.centered_and_justified(|ui| {
-                    ui.label("正在结束当前任务并保存状态，完成后退出……");
+                    ui.label("正在收尾，存完就退出");
                 });
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             } else {
@@ -440,9 +437,9 @@ impl NsclApp {
                         } else if self.service.game.is_some() {
                             "游戏正在运行"
                         } else if self.updates.available() {
-                            "发现启动器新版本，请前往「更多」更新"
+                            "有新版本，去「更多」里更新"
                         } else {
-                            "准备就绪"
+                            "就绪"
                         };
                         ui.add(
                             egui::Label::new(
@@ -543,11 +540,11 @@ impl NsclApp {
         }
         ctx.input_mut(|i| i.raw.dropped_files.clear());
         if self.instance_browser.filter == crate::instance_ui::Filter::Archived {
-            self.service.error = Some("请先恢复此实例，再导入资源。".into());
+            self.service.error = Some("先恢复这个实例再导入。".into());
             return;
         }
         if self.service.busy() || self.service.game.is_some() {
-            self.service.error = Some("请先结束当前任务并退出游戏，再导入资源。".into());
+            self.service.error = Some("先把当前任务停掉、退出游戏，再导入。".into());
             return;
         }
         let Some(instance) = self
@@ -598,12 +595,11 @@ impl NsclApp {
         // A drop belongs to one task, even if egui requests another layout pass.
         ctx.input_mut(|i| i.raw.dropped_files.clear());
         if files.len() != 1 {
-            self.service.error = Some("请每次拖入一个整合包。".into());
+            self.service.error = Some("一次拖一个整合包。".into());
             return;
         }
         if self.service.busy() || self.service.game.is_some() {
-            self.service.error =
-                Some("请先完成或取消当前任务，并退出正在运行的游戏，再拖入整合包。".into());
+            self.service.error = Some("先把当前任务停掉、退出游戏，再把整合包拖进来。".into());
             return;
         }
         if self.page == Page::Downloads {

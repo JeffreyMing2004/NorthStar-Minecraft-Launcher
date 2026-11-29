@@ -29,7 +29,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
             dialog.instance.name, dialog.forge
         ));
         ui.hyperlink_to("打开 OptiFine 官方下载页", "https://optifine.net/downloads");
-        ui.label("手动下载匹配此 Minecraft 版本的官方 JAR，并核对下载页的 Forge 兼容说明。导入时校验官方文件名中的游戏版本和 JAR 标记；兼容性不能只靠文件名保证。");
+        ui.label("手动下对应版本的官方 JAR，顺便核对下载页的 Forge 兼容说明。导入时会看文件名里的版本和 JAR 标记，但文件名不保证兼容。");
         ui.add(
             egui::TextEdit::singleline(&mut dialog.path)
                 .hint_text("OptiFine_游戏版本_HD_….jar 完整路径")

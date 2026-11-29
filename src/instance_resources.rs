@@ -82,7 +82,7 @@ pub fn show(
         app::hint(
             ui,
             if busy {
-                "正在读取本地资源……"
+                "正在读取本地资源"
             } else {
                 "点击刷新重新读取资源。"
             },

@@ -43,6 +43,7 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
         banner,
         &app.settings.appearance.banner,
         app.banner.texture(),
+        &hero_copy(app),
     );
     let content = Rect::from_min_max(
         launch_rect.min + Vec2::new(28.0, banner_height + 24.0),
@@ -242,19 +243,13 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
                 .list
                 .current()
                 .map(|a| a.name.as_str())
-                .unwrap_or("你的冒险身份"),
+                .unwrap_or("还没有账号"),
         )
         .size(16.0)
         .family(theme::bold_family())
         .color(theme::heading()),
     );
-    account.add_space(10.0);
-    account.label(
-        RichText::new("管理账号，为角色换上新的模样。")
-            .size(12.0)
-            .color(theme::muted()),
-    );
-    account.add_space(20.0);
+    account.add_space(26.0);
     account.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         for (label, tab) in [("管理账号", 0), ("更换皮肤", 1)] {
@@ -304,11 +299,57 @@ fn glow(p: &egui::Painter, clip: Rect, center: Pos2, radius: Vec2, color: Color3
     p.with_clip_rect(clip).add(egui::Shape::mesh(mesh));
 }
 
+/// 横幅上的两行字：当前实例和它的版本，没有实例时给一句下一步。
+struct Hero {
+    title: String,
+    sub: String,
+}
+
+fn hero_copy(app: &NsclApp) -> Hero {
+    let instance = app
+        .service
+        .instances
+        .iter()
+        .find(|instance| instance.id == app.service.selected);
+    if let Some(instance) = instance {
+        let loader = app
+            .service
+            .installed
+            .iter()
+            .find(|installed| installed.id == instance.version_id)
+            .and_then(|installed| installed.loader.as_ref());
+        // 实例名里已经带了版本号就不再重复一遍
+        let named = instance.name.contains(&instance.version_id);
+        let sub = match loader {
+            Some(loader) if named => format!("{} {}", loader.kind.label(), loader.version),
+            Some(loader) => loader.label(),
+            None if named => "原版".to_owned(),
+            None => format!("Minecraft {} · 原版", instance.version_id),
+        };
+        return Hero {
+            title: instance.name.clone(),
+            sub,
+        };
+    }
+    if app.service.installed.is_empty() {
+        Hero {
+            title: "先装个版本".into(),
+            sub: "下载页挑好版本和加载器，装完回这里启动".into(),
+        }
+    } else {
+        Hero {
+            title: "还没建实例".into(),
+            sub: "用已经装好的版本，在下面建一个".into(),
+        }
+    }
+}
+
 fn landscape(
     p: &egui::Painter,
     rect: Rect,
     banner: &crate::store::Banner,
     texture: Option<&egui::TextureHandle>,
+    hero: &Hero,
 ) {
     use crate::store::BannerStyle;
     let on_art = match banner.style {
@@ -332,7 +373,7 @@ fn landscape(
             false
         }
     };
-    hero_text(p, rect, on_art);
+    hero_text(p, rect, on_art, hero);
 }
 
 /// 顶部两角收圆的横幅底图；带纹理时按 cover 方式裁切铺满。
@@ -485,7 +526,7 @@ fn scrim(p: &egui::Painter, rect: Rect) {
     });
 }
 
-fn hero_text(p: &egui::Painter, rect: Rect, on_art: bool) {
+fn hero_text(p: &egui::Painter, rect: Rect, on_art: bool, hero: &Hero) {
     let (kicker, title, sub) = if on_art {
         (
             Color32::from_rgb(0xb4, 0xd2, 0xbf),
@@ -507,20 +548,36 @@ fn hero_text(p: &egui::Painter, rect: Rect, on_art: bool) {
         1.5,
         kicker,
     );
-    p.text(
+    let width = (rect.width() - 56.0).max(120.0);
+    hero_line(
+        p,
         rect.min + Vec2::new(28.0, 59.0),
-        egui::Align2::LEFT_TOP,
-        "下一站，你的世界。",
+        &hero.title,
         FontId::new(28.0, theme::bold_family()),
         title,
+        width,
     );
-    p.text(
+    hero_line(
+        p,
         rect.min + Vec2::new(28.0, 105.0),
-        egui::Align2::LEFT_TOP,
-        "从这里出发，探索无限可能。",
+        &hero.sub,
         FontId::proportional(13.0),
         sub,
+        width,
     );
+}
+
+/// 单行绘制，超出宽度就截断加省略号。
+fn hero_line(p: &egui::Painter, pos: Pos2, text: &str, font: FontId, color: Color32, width: f32) {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping {
+        max_width: width,
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let galley = p.layout_job(job);
+    p.galley(pos, galley, color);
 }
 
 fn mountain(p: &egui::Painter, rect: Rect, color: Color32, scale: f32, shift: f32, sink: f32) {
@@ -657,14 +714,14 @@ pub fn instance_windows(ctx: &egui::Context, app: &mut NsclApp) {
                                     });
                             });
                             if instance.requires_isolation() {
-                                app::hint(ui, "整合包始终使用独立目录，避免模组与配置混用。");
+                                app::hint(ui, "整合包固定用独立目录，模组和配置不跟别的实例混。");
                             } else {
-                                app::hint(ui, "切换后从所选目录读取存档、模组、配置和截图；原目录文件保留，不自动搬移。共享模式下不同版本会使用同一份游戏数据。");
+                                app::hint(ui, "切换后存档、模组、配置、截图都从新目录读，旧文件留在原地。共享模式下几个版本共用同一份存档。");
                             }
                             if let Ok(path) = instance.game_directory(&root) {
                                 app::hint(ui, &format!("游戏目录：{}", path.display()));
                             }
-                            if instance.is_external() { app::hint(ui, "已识别其他启动器的版本配置，使用现有客户端与依赖；缺少文件时会提示具体路径，不会覆盖原配置。"); }
+                            if instance.is_external() { app::hint(ui, "这是别的启动器装过的版本，直接用它的客户端和依赖；缺文件会说路径，原配置不动。"); }
                             if instance.isolation == crate::instances::Isolation::Shared
                                 && ui.button("打开保留的独立目录").clicked()
                                 && let Err(error) = instance.directory(&root).and_then(|p| open::that_detached(p).map_err(|e| e.to_string()))
@@ -695,7 +752,7 @@ pub fn instance_windows(ctx: &egui::Context, app: &mut NsclApp) {
                                     }
                                 });
                                 egui::ComboBox::from_id_salt("instance-java")
-                                    .selected_text("使用已检测的 Java……")
+                                    .selected_text("使用已检测的 Java")
                                     .show_ui(ui, |ui| {
                                         for runtime in &app.service.java_runtimes {
                                             if ui.selectable_label(false, runtime.label()).clicked() {
@@ -840,10 +897,7 @@ fn installation_options(ui: &mut Ui, app: &mut NsclApp) {
     });
     ui.add_space(10.0);
     if let Some(kind) = app.download.kind {
-        app::hint(
-            ui,
-            "选择一个兼容的加载器版本，然后开始安装；每次只安装一种加载器。",
-        );
+        app::hint(ui, "选一个加载器版本，一次只装一种。");
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 18.0;
@@ -875,10 +929,7 @@ fn installation_options(ui: &mut Ui, app: &mut NsclApp) {
             app.download.loader = None;
         }
     } else {
-        app::hint(
-            ui,
-            "直接安装 Minecraft 原版客户端，之后可在开始页启动游戏。",
-        );
+        app::hint(ui, "只装原版客户端，装完回开始页启动。");
     }
     ui.add_space(12.0);
     let querying = app.service.task == crate::service::Task::LoaderVersions;
@@ -900,7 +951,7 @@ fn installation_options(ui: &mut Ui, app: &mut NsclApp) {
                 ui.vertical_centered(|ui| {
                     app::body(ui, "原版 Minecraft");
                     ui.add_space(8.0);
-                    app::hint(ui, "无需选择加载器，点击下方按钮即可安装。");
+                    app::hint(ui, "不用挑加载器，点下面的按钮就行。");
                 });
             }
         },
@@ -957,19 +1008,16 @@ fn loader_version_list(
             if app.service.busy() {
                 if app.service.task == crate::service::Task::LoaderVersions {
                     ui.spinner();
-                    app::body(ui, "正在获取兼容的加载器版本……");
+                    app::body(ui, "正在获取加载器版本");
                     ui.add_space(8.0);
                     if download_button(ui, "取消加载", true) {
                         app.service.cancel();
                     }
                 }
             } else if !query.is_empty() {
-                app::body(ui, "没有匹配的加载器版本，请调整搜索词。");
+                app::body(ui, "没有匹配的加载器版本，换个词试试。");
             } else {
-                app::body(
-                    ui,
-                    "暂无兼容版本，或列表获取失败；可刷新重试或选择不安装加载器。",
-                );
+                app::body(ui, "没拿到兼容版本列表，刷新一下，或者干脆不装加载器。");
             }
         });
         return;
@@ -1028,7 +1076,7 @@ fn installation_footer(ui: &mut Ui, app: &mut NsclApp) {
     let summary = match &target {
         Some(InstallTarget::Vanilla(version)) => format!("Minecraft {} · 原版", version.id),
         Some(InstallTarget::Modded(loader)) => loader.label(),
-        None => "请选择一个加载器版本".into(),
+        None => "先选加载器版本".into(),
     };
     ui.add_space(18.0);
     ui.separator();
@@ -1036,7 +1084,7 @@ fn installation_footer(ui: &mut Ui, app: &mut NsclApp) {
     let default_name = match &target {
         Some(InstallTarget::Vanilla(version)) => format!("Minecraft {}", version.id),
         Some(InstallTarget::Modded(loader)) => loader.id().unwrap_or_default(),
-        None => "选择加载器后可命名".into(),
+        None => "选了加载器就能起名".into(),
     };
     let mut install = false;
     ui.horizontal(|ui| {
@@ -1052,7 +1100,7 @@ fn installation_footer(ui: &mut Ui, app: &mut NsclApp) {
                 .char_limit(64)
                 .desired_width(name_width),
         )
-        .on_hover_text("留空则使用默认名称；安装后仍可在管理实例中修改。");
+        .on_hover_text("留空用默认名，装完也能改。");
         let summary_width = (ui.available_width() - 214.0).max(0.0);
         ui.add_sized(
             Vec2::new(summary_width, 46.0),
@@ -1137,9 +1185,9 @@ fn minecraft_version_list(ui: &mut Ui, app: &mut NsclApp, height: f32) {
         ui.add_space(((height - 84.0) * 0.5).max(0.0));
         ui.vertical_centered(|ui| {
             if app.service.busy() {
-                app::body(ui, "正在获取版本列表……");
+                app::body(ui, "正在获取版本列表");
             } else {
-                app::body(ui, "暂无可用版本，请重试或在设置中更换下载源。");
+                app::body(ui, "没取到版本列表，重试一次或换个下载源。");
                 ui.add_space(16.0);
                 if download_button(ui, "重新加载", true) {
                     app.service.load_versions(&app.settings, ui.ctx());
@@ -1163,7 +1211,7 @@ fn minecraft_version_list(ui: &mut Ui, app: &mut NsclApp, height: f32) {
     if versions.is_empty() {
         ui.add_space(((height - 24.0) * 0.5).max(0.0));
         ui.vertical_centered(|ui| {
-            app::body(ui, "没有匹配的版本，请调整搜索词或启用快照显示。");
+            app::body(ui, "没匹配的版本，换个词，或者勾上快照。");
         });
         return;
     }
@@ -1319,7 +1367,7 @@ pub(crate) fn task_status(ui: &mut Ui, app: &mut NsclApp) {
                 progress.bytes_downloaded as f64 / 1048576.0
             )
         } else {
-            "正在处理中……".into()
+            "处理中".into()
         };
         ui.horizontal(|ui| {
             let info_width = (ui.available_width() - 116.0).max(0.0);
@@ -1480,7 +1528,7 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
                     match nscl::updater::restart_with_update(payload) {
                         Ok(()) => {
                             app.updates.busy = true;
-                            app.updates.status = "正在重启并更新……".into();
+                            app.updates.status = "正在重启并更新".into();
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                         Err(error) => app.updates.status = error,
@@ -1496,7 +1544,7 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
                     release
                         .body
                         .as_deref()
-                        .unwrap_or("此版本未填写更新说明。")
+                        .unwrap_or("这个版本没写更新说明。")
                         .chars()
                         .take(8000)
                         .collect::<String>(),
@@ -1505,15 +1553,12 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
         }
         ui.add_space(20.0);
         egui::CollapsingHeader::new("功能概览").show(ui, |ui| {
-            app::body(ui, "原版与 Forge / Fabric / NeoForge · Microsoft 正版与离线账号 · Java 与内存自动配置 · 独立实例 · Modrinth 模组与整合包 · 皮肤上传与 3D 预览。");
+            app::body(ui, "原版、Forge、Fabric、NeoForge；微软正版与离线账号；Java 和内存自动分配；独立实例；Modrinth 模组与整合包；皮肤上传和 3D 预览。");
         });
         ui.add_space(18.0);
         app::heading(ui, "设计参考与致谢");
         ui.add_space(10.0);
-        app::body(
-            ui,
-            "感谢以下启动器在安装流程、资源分类与实例管理方面提供的设计参考。",
-        );
+        app::body(ui, "安装流程、资源分类和实例管理参考了下面这几个启动器。");
         ui.add_space(10.0);
         theme::toolbar(ui, |ui| {
             for (name, url) in [
@@ -1538,9 +1583,6 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
             }
         });
         ui.add_space(18.0);
-        app::hint(
-            ui,
-            "本项目与 Mojang Studios 或 Microsoft 无隶属或背书关系。",
-        );
+        app::hint(ui, "非官方项目，与 Mojang、Microsoft 没有隶属关系。");
     });
 }

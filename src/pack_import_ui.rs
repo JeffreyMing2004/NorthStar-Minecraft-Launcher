@@ -36,7 +36,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
                 PackImportStatus::Running => {
                     let progress = &app.service.progress;
                     if import.cancelling {
-                        ui.label("正在停止任务并清理临时文件，请稍候……");
+                        ui.label("正在停止任务并清理临时文件");
                     } else {
                         ui.label(&progress.stage);
                     }

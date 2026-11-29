@@ -169,7 +169,7 @@ fn search(ui: &mut Ui, app: &mut NsclApp) {
         app::body(
             ui,
             if busy {
-                "正在获取资源……"
+                "正在获取资源"
             } else if app.service.content.searched {
                 "没有匹配的模组，请调整关键词。"
             } else {
@@ -255,7 +255,7 @@ fn versions(ui: &mut Ui, app: &mut NsclApp) {
         app::body(
             ui,
             if busy {
-                "正在获取发布版本……"
+                "正在获取发布版本"
             } else {
                 "没有适用于当前实例的可安装版本。"
             },
@@ -400,7 +400,7 @@ pub(crate) fn plan(ui: &mut Ui, app: &mut NsclApp, editable: bool) {
     ui.separator();
     ui.add_space(12.0);
     if app.service.game.is_some() {
-        app::hint(ui, "请先退出当前游戏，再修改资源。");
+        app::hint(ui, "先退出游戏再改资源。");
     }
     ui.add_enabled_ui(!busy && editable, |ui| {
         ui.checkbox(

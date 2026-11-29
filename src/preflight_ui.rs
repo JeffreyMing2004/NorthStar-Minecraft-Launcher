@@ -12,7 +12,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
     };
     let open = crate::accessibility::dialog(ctx, "启动前检查", 500.0, |ui| match &prompt {
         LaunchPrompt::Account => {
-            ui.label("需要先选择游戏身份。可登录 Microsoft 账号或创建离线账号。");
+            ui.label("还没选身份。登正版账号，或者建个离线账号。");
             if ui.button("前往账号页").clicked() {
                 app.page = Page::Account;
                 app.service.launch_prompt = None;
@@ -24,7 +24,7 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
             detail,
         } => {
             ui.label(format!("实例：{} · 需要 Java {major}", instance.name));
-            ui.label("账号检查已通过，游戏目录可写；启动后仍会校验游戏文件与可用内存。");
+            ui.label("账号和目录都没问题。启动后还会再查一次游戏文件和内存。");
             ui.label(detail);
             if cfg!(windows)
                 && ui

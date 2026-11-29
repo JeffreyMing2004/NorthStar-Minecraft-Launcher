@@ -104,7 +104,7 @@ impl MultiplayerPage {
                     let result = match completion {
                         Completion::Review(review) => {
                             self.review = Some(review);
-                            self.message = "请确认房间环境差异。".into();
+                            self.message = "先看看版本和模组差在哪。".into();
                             return;
                         }
                         Completion::Discovered(result) => {
@@ -112,9 +112,9 @@ impl MultiplayerPage {
                                 Ok(worlds) => {
                                     self.worlds = worlds;
                                     self.message = if self.worlds.is_empty() {
-                                        "未发现本机可用世界，可直接填写端口。"
+                                        "没扫到局域网世界，直接填端口也行。"
                                     } else {
-                                        "已发现本机局域网世界，请选择端口。"
+                                        "找到局域网世界了，选个端口。"
                                     }
                                     .into();
                                 }
@@ -126,7 +126,7 @@ impl MultiplayerPage {
                             match result {
                                 Ok(path) => {
                                     self.accept_program(path);
-                                    self.message = "frpc 已下载并校验完成，可以创建房间。".into();
+                                    self.message = "frpc 下好了，可以建房。".into();
                                 }
                                 Err(error) => self.message = error,
                             }
@@ -151,7 +151,7 @@ impl MultiplayerPage {
                     self.pending = None;
                     self.task = None;
                     self.pending_cancel = None;
-                    self.message = "联机任务已结束，请重试。".into();
+                    self.message = "联机任务已经结束，再开一次。".into();
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
@@ -245,7 +245,7 @@ impl MultiplayerPage {
         self.download_prompt = false;
         let cancel = Arc::new(AtomicBool::new(false));
         self.pending_cancel = Some(cancel.clone());
-        self.message = "正在下载 frpc……".into();
+        self.message = "正在下载 frpc".into();
         self.progress = Arc::new(Mutex::new(self.message.clone()));
         let (progress, ctx) = (self.progress.clone(), ctx.clone());
         std::thread::spawn(move || {
@@ -285,9 +285,9 @@ impl MultiplayerPage {
         self.pending = Some(receiver);
         self.task = Some(if hosting { Task::Host } else { Task::Join });
         self.message = if hosting {
-            "正在准备房主联机……"
+            "正在准备房主联机"
         } else {
-            "正在加入房间……"
+            "正在加入房间"
         }
         .into();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -301,7 +301,7 @@ impl MultiplayerPage {
             let mut review = None;
             let result = (|| {
                 if !hosting && !room.trim().starts_with("frpc:") {
-                    return Err("请填写好友分享的 frpc 房间码。".into());
+                    return Err("填好友发你的房间码。".into());
                 }
                 let endpoints: Vec<&str> = endpoints.iter().map(String::as_str).collect();
                 let client = RelayClient::available(&endpoints)?;
@@ -475,12 +475,12 @@ pub fn show(ui: &mut egui::Ui, app: &mut NsclApp) {
                 app::body(ui, &format!("游戏连接地址：{address}"));
                 app::hint(
                     ui,
-                    "在 Minecraft「多人游戏 → 直接连接」中输入此地址，并保持启动器开启。",
+                    "在游戏里「多人游戏 → 直接连接」填这个地址，启动器别关。",
                 );
             } else {
                 app::hint(
                     ui,
-                    "分享直连地址或房间码即可加入。房主需保持游戏和启动器开启。",
+                    "把地址或房间码发给对方就能进。房主要一直开着游戏和启动器。",
                 );
             }
             app::hint(ui, &format!("当前数据连接：{}", session.connections()));
@@ -489,7 +489,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut NsclApp) {
                 app::hint(ui, &message);
             }
             if !session.running() {
-                app::hint(ui, "连接已中断，可重新连接。房主重连后会生成新房间码。");
+                app::hint(ui, "断开了，可以重连。房主重连后会换新房间码。");
             }
             theme::toolbar(ui, |ui| {
                 if download_button(ui, "复制房间码", true) {
@@ -534,7 +534,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut NsclApp) {
             ui.spacing_mut().item_spacing.y = 10.0;
             ui.add_enabled_ui(!busy, |ui| {
                 app::body(ui, "创建房间");
-                app::hint(ui, "填写本机游戏对局域网开放的端口；可发现本机局域网世界。创建房间时分享当前运行实例的游戏、加载器和模组摘要。");
+                app::hint(ui, "填游戏对局域网开放的端口，也能一键扫本机世界。建房时会把当前实例的版本、加载器和模组摘要发给对方。");
                 ui.horizontal(|ui| {
                     ui.label("本地游戏端口");
                     if ui.add(egui::DragValue::new(&mut app.multiplayer.game_port).range(1..=65535)).changed() {
@@ -546,7 +546,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut NsclApp) {
                 for world in app.multiplayer.worlds.clone(){if ui.button(format!("{} · {}",world.motd,world.port)).clicked(){app.multiplayer.game_port=world.port;app.settings.local_game_port=world.port;if let Err(e)=crate::store::save(&app.settings){app.multiplayer.message=e;}}}
                 if app::primary_button(ui, "创建联机房间") {
                     if !app.multiplayer.detected {
-                        app.multiplayer.message = "正在检测 frpc，请稍候。".into();
+                        app.multiplayer.message = "正在检查 frpc".into();
                     } else if let Some(program) = app.multiplayer.program.as_ref().filter(|p| p.is_file()) {
                         let executable = program.to_string_lossy().into_owned();
                         app.multiplayer.start(&VERIFICATION_ENDPOINTS, true, executable, ui.ctx());
@@ -586,9 +586,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut NsclApp) {
     }
     if let Some(review) = app.multiplayer.review.clone() {
         let open = crate::accessibility::dialog(ui.ctx(), "房间环境检查", 600.0, |ui| {
-            ui.label(
-                "版本和模组差异可能影响连接；仅客户端模组不同也可能正常游戏，请按服务器要求确认。",
-            );
+            ui.label("版本或模组对不上可能连不上；只是客户端模组不同一般没事，按服务器要求来。");
             for difference in &review.differences {
                 ui.label(difference);
             }
@@ -614,11 +612,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut NsclApp) {
     }
     if app.multiplayer.download_prompt {
         let open = crate::accessibility::dialog(ui.ctx(), "需要下载 frpc", 420.0, |ui| {
-            app::body(
-                ui,
-                "创建房间需要 frpc。启动器可以从 FRP 官方下载并校验后安装。",
-            );
-            app::hint(ui, "仅加入好友房间不需要下载，也不占 28 个房主名额。");
+            app::body(ui, "建房要 frpc，启动器能从 FRP 官方下载并校验安装。");
+            app::hint(ui, "只进别人房间不用装，也不占房主名额。");
             ui.add_space(12.0);
             if ui
                 .add_enabled_ui(!busy, |ui| app::primary_button(ui, "下载 frpc"))

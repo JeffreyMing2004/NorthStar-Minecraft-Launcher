@@ -11,25 +11,25 @@ pub fn advice(error: &str) -> Option<Advice> {
     if lower.contains("os error 10013") || lower.contains("wsaeacces") {
         Some(Advice {
             title: "网络连接被系统拒绝（10013）",
-            help: "连接在收到服务器响应前被拒绝。请检查代理是否可用；若不需要代理，可切换直连后重试。若从受限调试环境启动，请从普通桌面重新打开调试版启动器。",
+            help: "服务器还没回话，连接就被拒了。先看代理通不通，不用代理就切直连再试。从受限环境起的调试版，改用普通桌面打开。",
             proxy_related: proxy,
         })
     } else if proxy && (lower.contains("connect") || lower.contains("connection")) {
         Some(Advice {
             title: "无法连接代理服务器",
-            help: "请确认代理服务正在运行、地址和端口正确。也可在网络设置中选择直连后重试。更换下载源不会修复不可用的代理。",
+            help: "确认代理在跑、地址端口没写错，也可以切直连再试。换下载源修不好代理。",
             proxy_related: true,
         })
     } else if lower.contains("timed out") || lower.contains("timeout") {
         Some(Advice {
             title: "网络请求超时",
-            help: "请重试，或在下载页切换下载源、检查连接方式。已有游戏文件会保留。",
+            help: "再试一次，或者换个下载源、看看连接方式。已下好的文件不会丢。",
             proxy_related: false,
         })
     } else if lower.contains("error sending request") || lower.contains("tcp connect error") {
         Some(Advice {
             title: "无法连接下载服务器",
-            help: "请检查网络与代理设置，或切换下载源后重试。展开技术详情可查看具体原因。",
+            help: "检查网络和代理，或者换个下载源再试。展开技术详情看具体原因。",
             proxy_related: false,
         })
     } else {

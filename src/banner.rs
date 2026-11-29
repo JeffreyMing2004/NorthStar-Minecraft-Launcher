@@ -80,7 +80,7 @@ impl Default for BannerView {
 fn load(path: &str) -> Result<ColorImage, String> {
     let meta = std::fs::metadata(path).map_err(|error| format!("无法读取横幅图片：{error}"))?;
     if meta.len() > MAX_BYTES {
-        return Err("横幅图片超过 24 MB，请换一张更小的图片。".into());
+        return Err("图片超过 24 MB，换张小点的。".into());
     }
     let bytes = std::fs::read(path).map_err(|error| format!("无法读取横幅图片：{error}"))?;
     let decoded =

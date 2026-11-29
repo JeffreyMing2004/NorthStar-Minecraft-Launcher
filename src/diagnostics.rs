@@ -32,57 +32,57 @@ const RULES: &[Rule] = &[
     Rule {
         signature: "exception_access_violation",
         reason: "JVM 或本机库崩溃",
-        advice: "查看本次 JVM 错误报告中的 Problematic frame，检查显卡驱动、Java 及相关本机库；保留原始报告用于排查。",
+        advice: "看错误报告里的 Problematic frame，通常是显卡驱动、Java 或本机库的问题。原始报告留着排查。",
     },
     Rule {
         signature: "mixin apply failed",
         reason: "模组 Mixin 注入失败",
-        advice: "查看本次崩溃报告中的模组名称和首个 Caused by，核对模组、加载器及游戏版本后再更新或禁用相关模组。",
+        advice: "看崩溃报告里的模组名和第一个 Caused by，核对模组、加载器和游戏版本，再更新或禁用。",
     },
     Rule {
         signature: "outofmemoryerror",
         reason: "Java 内存不足",
-        advice: "关闭其他占用内存的程序，在实例或启动器设置中适当增加内存；不要超过机器可用内存。",
+        advice: "关掉吃内存的程序，把内存调高一点，别超过机器总量。",
     },
     Rule {
         signature: "could not reserve enough space",
         reason: "Java 无法预留所需内存",
-        advice: "降低分配的内存，检查 Java 是否为 64 位并确认系统可用内存。",
+        advice: "把内存调低，确认 Java 是 64 位、系统还有余量。",
     },
     Rule {
         signature: "unsupportedclassversionerror",
         reason: "Java 版本可能过低",
-        advice: "为该游戏版本选择兼容的 Java，建议启用自动选择 Java 后重试。",
+        advice: "给这个版本换个兼容的 Java，开自动选择再试。",
     },
     Rule {
         signature: "incompatible mods found",
         reason: "模组或加载器不兼容",
-        advice: "检查日志中列出的模组、依赖及游戏和加载器版本，更新或移除不兼容项。",
+        advice: "看日志里点到的模组和依赖，更新或删掉不兼容的。",
     },
     Rule {
         signature: "mod resolution encountered an incompatible mod set",
         reason: "模组依赖不兼容",
-        advice: "检查模组所需的依赖及版本，安装缺失依赖或调整模组版本。",
+        advice: "缺哪个依赖就装哪个，或者把模组版本调一致。",
     },
     Rule {
         signature: "noclassdeffounderror",
         reason: "类或模组依赖缺失，也可能由其他错误引起",
-        advice: "先查看附近的首个 Caused by，检查缺失的模组依赖与游戏版本，再尝试修复实例。",
+        advice: "先看上面最近的 Caused by，确认缺哪个依赖、版本对不对，再试一次修复。",
     },
     Rule {
         signature: "glfw error",
         reason: "图形初始化可能失败",
-        advice: "更新显卡驱动，检查游戏需要的 OpenGL 支持；虚拟机中检查 3D 加速。",
+        advice: "更新显卡驱动，确认 OpenGL 版本够用；虚拟机里还要开 3D 加速。",
     },
     Rule {
         signature: "accessdeniedexception",
         reason: "文件访问被拒绝",
-        advice: "检查游戏目录权限、文件占用和安全软件，并确认目录可写。",
+        advice: "看游戏目录的权限、有没有被别的程序占用、杀毒软件拦没拦。",
     },
     Rule {
         signature: "connection timed out",
         reason: "网络连接超时",
-        advice: "检查网络、代理和目标服务可用性，然后重试。",
+        advice: "看看网络、代理和目标服务通不通，再试。",
     },
 ];
 
@@ -174,7 +174,7 @@ impl Report {
             )
             .map_err(|e| e.to_string())?;
             if self.findings.is_empty() {
-                writeln!(zip, "未识别出常见错误特征。请在本地查看原始日志。")
+                writeln!(zip, "未识别出已知错误特征，请查看原始日志。")
                     .map_err(|e| e.to_string())?;
             }
             for finding in &self.findings {
@@ -260,7 +260,7 @@ mod tests {
             .unwrap()
             .read_to_string(&mut text)
             .unwrap();
-        assert!(text.contains("未识别"));
+        assert!(text.contains("已知错误特征"));
     }
 
     #[test]

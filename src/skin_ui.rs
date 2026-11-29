@@ -41,9 +41,7 @@ impl SkinView {
             texture: None,
             path: String::new(),
             model: Model::Classic,
-            status:
-                "默认 Steve；登录后自动显示账号皮肤，离线账号会按玩家名自动读取 LittleSkin 皮肤。"
-                    .into(),
+            status: "默认是 Steve。登录后显示账号皮肤，离线账号按名字去 LittleSkin 取。".into(),
             pending: false,
             local: false,
             account: None,
@@ -84,9 +82,7 @@ impl SkinView {
                         self.model = image.model;
                         self.image = image;
                         self.local = true;
-                        self.status =
-                            "离线账号预览皮肤；仅启动器内显示。游戏内显示需服务器或皮肤模组支持。"
-                                .into();
+                        self.status = "只在这个预览里看得到，进游戏要靠服务器或皮肤模组。".into();
                     }
                     Ok(None) => {
                         let cached = skins::cached_littleskin(&account.name);
@@ -94,10 +90,10 @@ impl SkinView {
                             self.model = image.model;
                             self.image = image;
                             self.status =
-                                format!("已显示 LittleSkin 缓存皮肤（{}）。", account.name);
+                                format!("现在用的是 LittleSkin 缓存（{}）。", account.name);
                         } else if !littleskin {
                             self.status =
-                                "默认 Steve；可在「设置 → 下载与网络」开启从 LittleSkin 读取皮肤。"
+                                "现在是 Steve。想用 LittleSkin，去「设置 → 下载与网络」打开开关。"
                                     .into();
                         }
                         if littleskin {
@@ -163,9 +159,9 @@ impl SkinView {
         self.pending = true;
         self.local = upload;
         self.status = if upload {
-            "正在上传皮肤……"
+            "正在上传皮肤"
         } else {
-            "正在读取账号皮肤……"
+            "正在读取账号皮肤"
         }
         .into();
         let (path, model, generation, sender, ctx) = (
@@ -191,10 +187,7 @@ impl SkinView {
                 let (image, status) = if upload {
                     let (bytes, image) = skins::read(&path, model)?;
                     client.upload(&session, bytes, model)?;
-                    (
-                        image,
-                        "皮肤已上传，游戏内显示可能需要重新进入服务器。".into(),
-                    )
+                    (image, "皮肤传上去了，进游戏可能要重连服务器才显示。".into())
                 } else {
                     (client.current(&session)?, "账号皮肤已刷新。".into())
                 };
@@ -218,7 +211,7 @@ impl SkinView {
                         Model::Classic
                     };
                     if let Ok((_, image)) = skins::read(&cache, model) {
-                        return Ok((image, None, format!("{error} 正在显示缓存皮肤。")));
+                        return Ok((image, None, format!("{error} 先拿缓存皮肤顶着。")));
                     }
                 }
                 Err(error)
@@ -234,16 +227,14 @@ impl SkinView {
         }
         self.pending = true;
         self.local = false;
-        self.status = format!("正在从 LittleSkin 读取「{name}」的皮肤……");
+        self.status = format!("正在从 LittleSkin 取「{name}」的皮肤");
         let (generation, sender, ctx) = (self.generation, self.sender.clone(), ctx.clone());
         std::thread::spawn(move || {
             let result = skins::littleskin(&name).map(|image| {
                 (
                     image,
                     None,
-                    format!(
-                        "已从 LittleSkin 加载「{name}」的皮肤，游戏内显示需服务器使用相同皮肤站。"
-                    ),
+                    format!("已取到「{name}」的皮肤，游戏里要服务器也接同一个皮肤站才显示。"),
                 )
             });
             let _ = sender.send((generation, result));
@@ -446,7 +437,7 @@ fn form_controls(ui: &mut Ui, app: &mut NsclApp) {
         .color(theme::heading()),
     );
     ui.add_space(10.0);
-    app::hint(ui, "选择 PNG 与手臂模型，先预览，再上传到当前正版账号。");
+    app::hint(ui, "选 PNG 和手臂模型，预览没问题再上传。");
     ui.add_space(18.0);
     let editable = !app.skin.pending && !app.accounts.pending && !app.capes.pending;
     ui.add_enabled_ui(editable, |ui| {
@@ -455,7 +446,7 @@ fn form_controls(ui: &mut Ui, app: &mut NsclApp) {
                 .font(egui::FontId::proportional(13.0))
                 .frame(crate::pages::input_frame())
                 .margin(Vec2::new(12.0, 10.0))
-                .hint_text("PNG 皮肤路径，也可将文件拖入此页")
+                .hint_text("PNG 路径，也可以直接把文件拖进来")
                 .desired_width((width - 24.0).max(0.0)),
         );
         ui.add_space(10.0);

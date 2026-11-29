@@ -35,14 +35,12 @@ pub fn show(ctx: &egui::Context, app: &mut NsclApp) {
             if report.repairable() {
                 ui.separator();
                 if report.plan.repair_runtime {
-                    ui.label("修复将重新校验并补齐当前游戏版本、加载器及资源文件。");
+                    ui.label("会重新校验并补齐版本、加载器和资源文件。");
                 }
                 if let Some(major) = report.plan.java_major {
-                    ui.label(format!(
-                        "修复将安装 Java {major} 并为此实例选用该运行环境。"
-                    ));
+                    ui.label(format!("会装 Java {major}，并让这个实例用它。"));
                 }
-                ui.label("模组冲突、内存及目录权限问题可按检查结果手动处理。");
+                ui.label("模组冲突、内存、目录权限这些得按结果自己处理。");
                 ui.add_enabled_ui(editable, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("一键修复").clicked() {

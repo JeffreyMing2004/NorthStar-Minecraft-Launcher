@@ -122,7 +122,7 @@ pub fn check() -> Result<Option<Release>> {
         .header("X-GitHub-Api-Version", "2026-03-10")
         .timeout(Duration::from_secs(20))
         .send()
-        .map_err(|_| "无法连接 GitHub Releases，请稍后重试。")?;
+        .map_err(|_| "连不上 GitHub Releases，稍后再试。")?;
     if response.status().as_u16() == 404 {
         return Ok(None);
     }
@@ -224,11 +224,11 @@ pub fn download(
     }
     validate_release(release)?;
     if !release.newer_than(env!("CARGO_PKG_VERSION"))? {
-        return Err("已是当前版本，无需下载或降级。".into());
+        return Err("已经是最新版，不用再下。".into());
     }
     let asset = release
         .asset()
-        .ok_or("此发布没有适用于当前系统的 NSCL 便携更新包，请打开发布页查看。")?;
+        .ok_or("这个版本没给当前系统出包，去发布页看看。")?;
     validate_asset(asset)?;
     let client = client()?;
     let expected = if let Some(digest) = &asset.digest {
@@ -271,9 +271,9 @@ pub fn download(
         let response = client
             .get(&asset.browser_download_url)
             .send()
-            .map_err(|_| "下载更新失败，请重试。")?
+            .map_err(|_| "更新下载失败，再试一次。")?
             .error_for_status()
-            .map_err(|_| "下载更新失败，请重试。")?;
+            .map_err(|_| "更新下载失败，再试一次。")?;
         let mut output = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -320,7 +320,7 @@ fn receive_asset(
         }
         let n = source
             .read(&mut buffer)
-            .map_err(|_| "更新下载中断，请重试。")?;
+            .map_err(|_| "更新下载断了，再试一次。")?;
         if n == 0 {
             break;
         }
@@ -506,7 +506,7 @@ fn apply(plan: &ApplyPlan) -> Result<()> {
                 CloseHandle(process);
             }
             if result != WAIT_OBJECT_0 {
-                return Err("等待启动器退出超时，请手动重试更新。".into());
+                return Err("等启动器退出等太久，手动再更新一次。".into());
             }
         } else if std::io::Error::last_os_error().raw_os_error() != Some(87) {
             return Err("无法等待原启动器退出。".into());

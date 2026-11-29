@@ -223,9 +223,9 @@ impl GameService {
         if self.game.is_some() {
             self.game_control.request_stop(force);
             self.notice = if force {
-                "正在结束当前游戏进程……"
+                "正在结束游戏进程"
             } else {
-                "正在请求游戏正常关闭……"
+                "正在让游戏正常退出"
             }
             .into();
         }
@@ -269,7 +269,7 @@ impl GameService {
                 }
                 Event::Repaired(report) => {
                     self.task = Task::Idle;
-                    self.notice = "实例修复完成，已重新检查。".into();
+                    self.notice = "修好了，重新查过一遍。".into();
                     if report.ready() {
                         self.resume_launch = self.repair_launch.take();
                         if self.resume_launch.is_some() {
@@ -277,7 +277,7 @@ impl GameService {
                         }
                     } else {
                         self.repair_launch = None;
-                        self.notice = "自动修复已完成，仍有项目需要手动处理。".into();
+                        self.notice = "能自动修的修完了，剩下的要手动处理。".into();
                     }
                     self.health_report = Some(*report);
                     self.refresh(settings);
@@ -353,7 +353,7 @@ impl GameService {
                     self.refresh(settings);
                     self.task = Task::Idle;
                     self.notice = format!(
-                        "{} 安装完成，可在开始页启动。",
+                        "{} 装好了，回开始页就能启动。",
                         version
                             .loader
                             .as_ref()
@@ -417,7 +417,7 @@ impl GameService {
                         Ok(0) => self.notice = "游戏已退出。".into(),
                         Ok(code) => {
                             self.error =
-                                Some(format!("游戏异常退出，退出码 {code}。请查看启动日志。"))
+                                Some(format!("游戏异常退出，退出码 {code}，看看启动日志。"))
                         }
                         Err(error) => self.error = Some(error),
                     }
@@ -428,10 +428,10 @@ impl GameService {
                     self.task = Task::Idle;
                     self.selected = instance.id;
                     self.refresh(settings);
-                    self.notice = "实例已复制迁入；来源文件保持不变。".into();
+                    self.notice = "实例已复制过来，源文件没动。".into();
                 }
                 Event::Java(runtimes) => {
-                    self.java_status = format!("检测到 {} 个 Java 运行环境。", runtimes.len());
+                    self.java_status = format!("找到 {} 个 Java。", runtimes.len());
                     self.java_runtimes = runtimes;
                     self.java_busy = false;
                 }
@@ -452,7 +452,7 @@ impl GameService {
                         self.launch_prompt = None;
                     }
                     self.task = Task::Idle;
-                    self.java_status = format!("已安装：{}，自动匹配可直接使用。", runtime.label());
+                    self.java_status = format!("已装好 {}，自动匹配就能用。", runtime.label());
                     self.notice = self.java_status.clone();
                     self.java_runtimes.retain(|r| r.path != runtime.path);
                     self.java_runtimes.push(runtime);
@@ -582,7 +582,7 @@ impl GameService {
             .find(|entry| entry.id == selection.minecraft)
             .cloned()
         else {
-            self.error = Some("Minecraft 版本不存在，请刷新版本列表。".into());
+            self.error = Some("版本列表里没有这个版本，刷新一下。".into());
             return;
         };
         self.start_install(entry, Some(selection), name, settings, ctx);
@@ -597,7 +597,7 @@ impl GameService {
         ctx: &egui::Context,
     ) {
         if self.game.is_some() {
-            self.error = Some("请先退出当前游戏，再安装或修复版本。".into());
+            self.error = Some("先退出游戏，再装或修版本。".into());
             return;
         }
         let name = name.trim();
@@ -627,7 +627,7 @@ impl GameService {
             return;
         }
         self.java_busy = true;
-        self.java_status = "正在检测 Java……".into();
+        self.java_status = "正在检测 Java".into();
         let (sender, context) = (self.sender.clone(), ctx.clone());
         std::thread::spawn(move || {
             let event = match path {

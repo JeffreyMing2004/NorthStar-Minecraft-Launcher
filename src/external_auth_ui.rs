@@ -83,7 +83,7 @@ pub fn poll(app: &mut NsclApp) {
             app.external_login.server = Some(server);
             app.external_login.login = None;
             app.external_login.notice =
-                "服务器信息已读取，请核对认证 API 地址，再填写此服务器的账号和密码。".into();
+                "服务器信息读到了，核对一下 API 地址，再填这个站的账号密码。".into();
         }
         Ok(Reply::Profiles(login)) => {
             app.external_login.login = Some(*login);
@@ -105,7 +105,9 @@ pub fn poll(app: &mut NsclApp) {
 pub fn show(ui: &mut egui::Ui, app: &mut NsclApp) {
     let mut action = None;
     ui.strong("外置认证（Yggdrasil / authlib-injector）");
-    ui.label("填写认证站提供的 HTTPS API 地址，先读取并核对服务器信息。密码仅用于这次登录；记住登录状态时仅保存令牌。");
+    ui.label(
+        "填认证站的 HTTPS API 地址，先读一遍服务器信息核对。密码只用这一次，记住登录也只存令牌。",
+    );
     let editable = !app.accounts.pending && !app.service.busy() && app.service.game.is_none();
     ui.add_enabled_ui(editable, |ui| {
         if ui
@@ -173,7 +175,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut NsclApp) {
     if !app.external_login.notice.is_empty() {
         ui.label(&app.external_login.notice);
     }
-    ui.label("外置账号用于支持该认证站的服务器。Microsoft 账号与离线账号仍可在账号管理页切换。");
+    ui.label("外置账号只对支持这个认证站的服务器有用。正版和离线账号在账号管理页随时切。");
     if let Some(action) = action {
         start(app, action, ui.ctx());
     }

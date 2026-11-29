@@ -71,7 +71,7 @@ pub fn measure_nodes(nodes: &[NodeInfo], cancel: &Arc<AtomicBool>) -> Result<Vec
     let mut results = results;
     results.sort_by_key(|r| r.latency_ms);
     if results.is_empty() {
-        return Err("所有 frpc 节点均无法连接，请稍后重试。".into());
+        return Err("所有 frpc 节点均无法连接，稍后再试。".into());
     }
     // Within 10 ms, choose a random near-fastest node to distribute rooms.
     let threshold = results[0].latency_ms + 10;

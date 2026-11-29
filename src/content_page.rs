@@ -83,7 +83,7 @@ fn install_target(ui: &mut Ui, app: &mut NsclApp) {
         state.backup_before_change = true;
     }
     if app.service.content.mode == ContentMode::DownloadInstance {
-        app::hint(ui, "按目标实例筛选兼容版本，安装前可检查依赖方案。");
+        app::hint(ui, "按目标实例挑兼容版本，装之前能看依赖方案。");
     }
     ui.add_space(10.0);
 }
@@ -125,21 +125,21 @@ fn catalog(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
                     app::body(
                         ui,
                         if app.service.busy() {
-                            "正在获取资源……"
+                            "正在获取资源"
                         } else if app.service.content.searched {
-                            "没有匹配的资源，请调整关键词。"
+                            "没搜到，换个词试试。"
                         } else {
-                            "输入关键词后搜索，留空可浏览热门资源。"
+                            "输关键词搜，留空看热门。"
                         },
                     );
                     app::hint(
                         ui,
                         match kind {
                             ContentKind::Mod => {
-                                "选择安装目标后，可按实例版本筛选并安装模组及依赖。"
+                                "选个目标实例，就能按它的版本筛模组，依赖一起装上。"
                             }
                             ContentKind::Modpack => "整合包会安装为独立实例。",
-                            _ => "根据当前实例的 Minecraft 版本筛选，安装后在游戏内启用。",
+                            _ => "按当前实例的版本筛，装好后在游戏里启用。",
                         },
                     );
                 });
@@ -252,13 +252,13 @@ fn versions(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
         if kind == ContentKind::Mod
             && app.service.content.mode == crate::service::content::ContentMode::Download
         {
-            "列出全部发布版本；下载后把 JAR 放入任意实例的 mods 目录，或在版本管理中按实例安装。"
+            "所有发布版本。下载后把 JAR 丢进实例的 mods 目录，或者在这里按实例装。"
         } else if kind == ContentKind::Mod {
-            "选择与目标实例兼容的版本，确认依赖后安装。"
+            "选个和目标实例对得上的版本，确认依赖再装。"
         } else if kind != ContentKind::Modpack {
-            "选择与目标实例兼容的资源版本，安装后在游戏内启用。"
+            "选个对得上的版本，装好后在游戏里启用。"
         } else {
-            "选择发布版本，检查整合包要求后创建独立实例。"
+            "选个发布版本，看清要求后建独立实例。"
         },
     );
     ui.add_space(14.0);
@@ -270,9 +270,9 @@ fn versions(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
                 app::body(
                     ui,
                     if app.service.busy() {
-                        "正在获取发布版本……"
+                        "正在获取发布版本"
                     } else {
-                        "没有可下载的发布版本。"
+                        "这个项目没有能下载的版本。"
                     },
                 );
             }
@@ -374,7 +374,7 @@ pub fn plan(ui: &mut Ui, app: &mut NsclApp) {
             ui.spacing_mut().item_spacing.y=10.0;
             let Some(ContentPlan::Pack(plan)) = &app.service.content.plan else { return };
             ui.label(RichText::new(plan.label()).color(theme::body_text()).size(16.0));
-            app::body(ui,"安装到新的独立实例，自动准备整合包要求的游戏和加载器。");
+            app::body(ui,"装成新的独立实例，要的游戏和加载器自动准备好。");
             if plan.optional_files>0 {
                 let mut choice = plan.include_optional;
                 ui.add_enabled_ui(!busy,|ui|{
@@ -382,7 +382,7 @@ pub fn plan(ui: &mut Ui, app: &mut NsclApp) {
                 });
             }
             app::body(ui,&format!("{} 个下载文件 · {} 个配置及附带文件",plan.download_count(),plan.override_count()));
-            app::hint(ui,"仅安装客户端需要的文件；不会覆盖现有实例。兼容性依据整合包清单，启动时仍可能受到第三方模组组合影响。");
+            app::hint(ui,"只装客户端要的文件，不动现有实例。兼容性看包里的清单，第三方模组凑到一起还是可能出问题。");
         });
     });
     if let (Some(choice), Some(ContentPlan::Pack(plan))) =
@@ -394,7 +394,7 @@ pub fn plan(ui: &mut Ui, app: &mut NsclApp) {
     ui.separator();
     ui.add_space(12.0);
     if app.service.game.is_some() {
-        app::hint(ui, "请先退出当前游戏，再修改资源。");
+        app::hint(ui, "先退出游戏再改资源。");
     }
     ui.add_enabled_ui(app.service.game.is_none(), |ui| {
         if app::primary_button(ui, "安装整合包") && !app.blocked(ui.ctx(), "安装整合包") {
