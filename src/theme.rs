@@ -85,6 +85,20 @@ pub fn hint() -> Color32 {
         Color32::WHITE,
     )
 }
+pub fn log_error() -> Color32 {
+    choose(
+        Color32::from_rgb(255, 153, 153),
+        Color32::from_rgb(165, 30, 45),
+        Color32::from_rgb(255, 153, 153),
+    )
+}
+pub fn log_warning() -> Color32 {
+    choose(
+        Color32::from_rgb(237, 199, 117),
+        Color32::from_rgb(128, 83, 0),
+        Color32::YELLOW,
+    )
+}
 pub fn accent() -> Color32 {
     if let Some(color) = accent_override() {
         return color;

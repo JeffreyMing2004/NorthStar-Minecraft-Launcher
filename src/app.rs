@@ -169,7 +169,17 @@ impl NsclApp {
             capes: crate::cape_ui::CapeView::new(),
             banner: crate::banner::BannerView::new(),
             updates: crate::update_service::UpdateService::new(),
-            log_view: None,
+            log_view: {
+                #[cfg(debug_assertions)]
+                {
+                    std::env::var_os("NSCL_PREVIEW_LOG")
+                        .map(|path| crate::log_ui::Viewer::new(path.into()))
+                }
+                #[cfg(not(debug_assertions))]
+                {
+                    None
+                }
+            },
             force_stop_confirm: false,
             log_export_status: String::new(),
             accounts,

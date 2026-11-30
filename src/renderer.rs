@@ -186,6 +186,7 @@ impl Log for GraphicsLog {
 }
 
 pub fn initialize_log() -> Option<PathBuf> {
+    let migration_error = nscl::store::initialize_data_directory().err();
     let primary = nscl::store::settings_path()
         .parent()?
         .join("logs/nscl-startup.log");
@@ -213,6 +214,9 @@ pub fn initialize_log() -> Option<PathBuf> {
                 std::env::consts::OS,
                 std::env::consts::ARCH
             ));
+        }
+        if let Some(error) = &migration_error {
+            record(error);
         }
         return Some(path);
     }

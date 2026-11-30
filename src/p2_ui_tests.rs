@@ -36,6 +36,8 @@ fn themes_keep_readable_text_and_keyboard_navigation_does_not_launch_tasks() {
             },
         );
         assert!(contrast(theme::body_text(), theme::card_bg()) >= 4.5);
+        assert!(contrast(theme::log_error(), theme::input_bg()) >= 4.5);
+        assert!(contrast(theme::log_warning(), theme::input_bg()) >= 4.5);
         assert!(contrast(theme::on_accent(), theme::accent()) >= 4.5);
     }
     app.settings.appearance.scale = 1.25;

@@ -24,7 +24,10 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let mut id = None;
-    let (mut settings, _) = store::load();
+    let (mut settings, load_error) = store::load();
+    if let Some(error) = load_error {
+        return Err(error);
+    }
     let mut limit = 10usize;
     let mut loader = None;
     let mut loader_version = None;

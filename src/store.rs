@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+mod data;
+pub use data::{data_directory, initialize_data_directory};
+
 #[allow(dead_code)] // 发布构建的设置目录会用到
 pub const APP_IDENTIFIER: &str = "cool.cnb.jeffreyming.nscl";
 
@@ -71,6 +74,13 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub(crate) fn relocate_paths(&mut self) {
+        self.java_path = data::relocated_path(&self.java_path);
+        self.frpc_path = data::relocated_path(&self.frpc_path);
+        self.backup_directory = data::relocated_path(&self.backup_directory);
+        self.appearance.banner.image = data::relocated_path(&self.appearance.banner.image);
+    }
+
     pub fn configured_java(&self) -> &str {
         if self.auto_java { "" } else { &self.java_path }
     }
@@ -135,23 +145,8 @@ impl Default for Banner {
     }
 }
 
-// 与 WebView 时代相同的约束：调试构建的可执行文件在部分开发机上无法写入系统盘，
-// 调试时设置文件放在可执行文件旁，发布构建使用正式数据目录。
 pub fn settings_path() -> PathBuf {
-    #[cfg(debug_assertions)]
-    {
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join("nscl-settings.json")))
-            .unwrap_or_else(|| PathBuf::from("nscl-settings.json"))
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        let base = std::env::var("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("."));
-        base.join(APP_IDENTIFIER).join("settings.json")
-    }
+    data_directory().join("nscl-settings.json")
 }
 
 pub fn game_directory(settings: &Settings) -> PathBuf {
@@ -222,24 +217,31 @@ fn migrate_game_directory(settings: &mut Settings, legacy: &std::path::Path) {
 }
 
 pub fn load() -> (Settings, Option<String>) {
+    let migration_error = initialize_data_directory().err();
     match std::fs::read_to_string(settings_path())
         .ok()
         .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
     {
         Some(mut settings) if (1024..=32768).contains(&settings.memory) => {
-            let legacy = settings_path().with_file_name("minecraft");
+            let legacy = data::legacy_directories()
+                .into_iter()
+                .map(|path| path.join("minecraft"))
+                .find(|path| path.join("versions").is_dir() || path.join("instances").is_dir())
+                .unwrap_or_else(|| launcher_directory().join("minecraft"));
             migrate_game_directory(&mut settings, &legacy);
-            (settings, None)
+            settings.relocate_paths();
+            (settings, migration_error)
         }
         Some(_) => (
             Settings::default(),
             Some("无法读取本地设置，已使用默认值。".into()),
         ),
-        None => (Settings::default(), None),
+        None => (Settings::default(), migration_error),
     }
 }
 
 pub fn save(settings: &Settings) -> Result<(), String> {
+    initialize_data_directory()?;
     write_json(&settings_path(), settings)
 }
 

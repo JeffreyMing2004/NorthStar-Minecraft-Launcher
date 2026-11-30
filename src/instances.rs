@@ -84,6 +84,7 @@ impl Instance {
         if let Some(options) = &self.launch {
             result.launch = options.clone();
         }
+        result.relocate_paths();
         result
     }
     pub fn validate(&self) -> Result<()> {

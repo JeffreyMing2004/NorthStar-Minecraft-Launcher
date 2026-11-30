@@ -40,9 +40,7 @@ struct Receipt {
 }
 
 pub fn directory() -> PathBuf {
-    crate::store::launcher_directory()
-        .join("tools")
-        .join("frpc")
+    crate::store::data_directory().join("tools").join("frpc")
 }
 pub fn installed(directory: &Path) -> Option<PathBuf> {
     let mut bytes = Vec::new();

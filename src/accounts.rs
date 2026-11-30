@@ -70,6 +70,7 @@ impl AccountList {
         crate::store::settings_path().with_file_name("nscl-accounts.json")
     }
     pub fn load() -> Result<Self> {
+        crate::store::initialize_data_directory()?;
         let path = Self::path();
         if !path.exists() {
             return Ok(Self::default());
@@ -81,6 +82,7 @@ impl AccountList {
         Ok(data)
     }
     pub fn save(&self) -> Result<()> {
+        crate::store::initialize_data_directory()?;
         self.validate()?;
         crate::store::write_json(&Self::path(), self)
     }
