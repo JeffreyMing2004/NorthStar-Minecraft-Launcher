@@ -382,17 +382,10 @@ fn network(ui: &mut Ui, app: &mut NsclApp) {
             );
         }
         ui.add_space(10.0);
-        if app.settings.source.kind == crate::minecraft::SourceKind::Auto {
-            app::hint(
-                ui,
-                "自动模式按 BMCLAPI、minguncle、官方源顺序试，连不上或校验不过就换下一个。",
-            );
-        } else {
-            ui.checkbox(
-                &mut app.settings.source.fallback_to_official,
-                "镜像失败或校验不通过时回退到官方源",
-            );
-        }
+        ui.checkbox(
+            &mut app.settings.source.fallback_to_official,
+            "镜像失败或校验不通过时回退到官方源",
+        );
         ui.add_space(16.0);
         ui.label("下载连接方式");
         ui.add_space(10.0);

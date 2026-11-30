@@ -41,9 +41,8 @@ fn run() -> Result<(), String> {
                 settings.source.kind = match arguments.next().ok_or("缺少下载源")?.as_str() {
                     "official" => SourceKind::Official,
                     "bmclapi" => SourceKind::Bmclapi,
-                    "minguncle" => SourceKind::Minguncle,
                     "custom" => SourceKind::Custom,
-                    _ => return Err("下载源应为 official/bmclapi/minguncle/custom".into()),
+                    _ => return Err("下载源应为 official/bmclapi/custom".into()),
                 }
             }
             "--mirror" => {
@@ -322,6 +321,6 @@ fn run() -> Result<(), String> {
 
 fn help() {
     println!(
-        "NSCL 客户端工具\n命令：list [搜索词]、loaders <MC版本> --loader forge|fabric|quilt|neoforge、install <版本> [--loader forge|fabric|quilt|neoforge] [--loader-version 版本]、installed、instances、java、login（浏览器）、login-device（设备代码）、inspect <实例或版本>、launch <实例或版本>\n参数：--source official|bmclapi|minguncle|custom、--mirror URL、--no-fallback、--game-dir PATH、--java PATH、--offline、--username NAME、--demo、--limit N\nCLI 使用已选择的身份，--offline / --username 明确切换为离线测试。inspect 会隐藏正版令牌。"
+        "NSCL 客户端工具\n命令：list [搜索词]、loaders <MC版本> --loader forge|fabric|quilt|neoforge、install <版本> [--loader forge|fabric|quilt|neoforge] [--loader-version 版本]、installed、instances、java、login（浏览器）、login-device（设备代码）、inspect <实例或版本>、launch <实例或版本>\n参数：--source official|bmclapi|custom、--mirror URL、--no-fallback、--game-dir PATH、--java PATH、--offline、--username NAME、--demo、--limit N\nCLI 使用已选择的身份，--offline / --username 明确切换为离线测试。inspect 会隐藏正版令牌。"
     );
 }

@@ -56,7 +56,7 @@ NorthStar Minecraft Launcher（NSCL）是使用 Rust 构建的 Minecraft Java Ed
 
 1. 在「设置」选择游戏目录。默认使用启动器所在目录；若目录中有 `.minecraft`，会优先使用它。
 2. 在「账号」登录 Microsoft 账号，或创建离线账号。正版登录需要拥有 Minecraft Java Edition 授权。
-3. 打开「下载 → Minecraft」，选择版本与加载器，确认后开始安装。下载源默认自动选择。
+3. 打开「下载 → Minecraft」，选择版本与加载器，确认后开始安装。下载源默认使用 BMCLAPI（bangbang93），失败时回退到官方源。
 4. 回到「开始」选择实例，点击「启动游戏」。
 
 已有游戏可以直接添加其 `.minecraft` 目录；本地 `.mrpack` 整合包可拖入启动器导入。
@@ -78,7 +78,7 @@ NorthStar Minecraft Launcher（NSCL）是使用 Rust 构建的 Minecraft Java Ed
 
 ## 参考与致谢
 
-感谢 [HMCL](https://github.com/HMCL-dev/HMCL)、[PCL](https://github.com/Meloong-Git/PCL) 和 [Axolotl Launcher](https://github.com/Axolotl-Launcher/Axolotl) 提供的设计参考，以及 [eframe / egui](https://github.com/emilk/egui)、[Modrinth](https://modrinth.com/)、[BMCLAPI](https://bmclapi2.bangbang93.com/) 和 [minguncle 镜像](https://mirror.minguncle.cn/) 等项目与服务。
+感谢 [HMCL](https://github.com/HMCL-dev/HMCL)、[PCL](https://github.com/Meloong-Git/PCL) 和 [Axolotl Launcher](https://github.com/Axolotl-Launcher/Axolotl) 提供的设计参考，以及 [eframe / egui](https://github.com/emilk/egui)、[Modrinth](https://modrinth.com/)、[BMCLAPI](https://bmclapi2.bangbang93.com/) 等项目与服务。
 
 ## 反馈与参与
 
