@@ -217,7 +217,11 @@ fn switching_download_tabs_during_a_task_explains_instead_of_freezing() {
     // 任务进行中不再把控件置灰：点击照样响应，只是给出说明并保持原分类。
     assert_eq!(app.category, 0);
     let toast = app.toast.as_ref().expect("任务进行中点击应给出提示");
-    assert!(toast.text.contains("不能切换下载分类"), "{}", toast.text);
+    assert!(
+        toast.text.contains("暂时无法切换下载分类"),
+        "{}",
+        toast.text
+    );
     assert!(toast.text.contains("校验与下载游戏文件"), "{}", toast.text);
 }
 

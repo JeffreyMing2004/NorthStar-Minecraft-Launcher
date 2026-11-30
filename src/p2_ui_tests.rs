@@ -467,7 +467,7 @@ fn home_banner_accepts_solid_colour_custom_image_and_custom_accent() {
         shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
     }
     let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
-    crate::service::tests::text_rect(&output, "先装个版本");
+    crate::service::tests::text_rect(&output, "安装 Minecraft");
     crate::service::tests::text_rect(&output, "游戏实例");
     output.drop_without_applying_deltas();
 
@@ -485,8 +485,8 @@ fn home_banner_accepts_solid_colour_custom_image_and_custom_accent() {
         shell_frame(&ctx, &mut app, size, 1.0, vec![]).drop_without_applying_deltas();
     }
     let output = shell_frame(&ctx, &mut app, size, 1.0, vec![]);
-    crate::service::tests::text_rect(&output, "先装个版本");
-    crate::service::tests::text_rect(&output, "下载页挑好版本和加载器，装完回这里启动");
+    crate::service::tests::text_rect(&output, "安装 Minecraft");
+    crate::service::tests::text_rect(&output, "选择游戏版本，安装后即可启动");
     output.drop_without_applying_deltas();
 
     // 自定义主题色：覆盖强调色并保持按钮文字对比度

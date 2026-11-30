@@ -84,7 +84,7 @@ fn decode(path: &Path) -> Option<egui::ColorImage> {
 pub fn show(ui: &mut Ui, app: &mut crate::app::NsclApp, instance: &nscl::instances::Instance) {
     let root = crate::store::game_directory(&app.settings);
     let Ok(game_dir) = instance.game_directory(&root) else {
-        app::body(ui, "读不到这个实例的游戏目录。");
+        app::body(ui, "无法读取实例游戏目录。");
         return;
     };
     app.ysm.sync(ui.ctx(), &game_dir, &instance.id);
@@ -92,7 +92,7 @@ pub fn show(ui: &mut Ui, app: &mut crate::app::NsclApp, instance: &nscl::instanc
         return;
     };
     let Some(module) = library.module.clone() else {
-        app::body(ui, "这个实例没装 YSM。");
+        app::body(ui, "此实例未安装 YSM。");
         app::hint(
             ui,
             "把 Yes Steve Model 的 jar 放进 mods 目录，装好后再回来。",
@@ -115,17 +115,14 @@ pub fn show(ui: &mut Ui, app: &mut crate::app::NsclApp, instance: &nscl::instanc
         }
     });
     ui.add_space(6.0);
-    app::hint(
-        ui,
-        "模型取自 config/yes_steve_model。换模型在游戏里按 Alt + Y，启动器这边只能看。",
-    );
+    app::hint(ui, "在此浏览本地模型；更换模型请在游戏中按 Alt + Y。");
     ui.add_space(16.0);
 
     if library.models.is_empty() {
         app::body(ui, "还没有可用的模型。");
         app::hint(
             ui,
-            "把模型文件夹或 .zip / .ysm 放进 config/yes_steve_model/custom，再点重新扫描。",
+            "将模型文件夹或 .zip / .ysm 文件放入 config/yes_steve_model/custom 后重新扫描。",
         );
     } else {
         let width = tile_width(ui.available_width());
@@ -155,14 +152,11 @@ pub fn show(ui: &mut Ui, app: &mut crate::app::NsclApp, instance: &nscl::instanc
         app::body(
             ui,
             &format!(
-                "服务器同步下来 {} 个模型，存在 cache 里且是加密的，读不出名字和贴图。",
+                "服务器已同步 {} 个加密模型，无法预览名称和贴图。",
                 library.server_cached
             ),
         );
-        app::hint(
-            ui,
-            "想知道谁在服务器里用哪个模型，只能进游戏按 Alt + Y 看。",
-        );
+        app::hint(ui, "服务器玩家的模型请在游戏中按 Alt + Y 查看。");
     }
 }
 

@@ -718,11 +718,8 @@ fn details(
         if modded {
             crate::instance_mods::show(ui, app, instance, editable);
         } else {
-            app::body(ui, "这个实例没装加载器，加不了模组。");
-            app::hint(
-                ui,
-                "去下载页装个带加载器的版本，那样建出来的实例才能加模组。",
-            );
+            app::body(ui, "此实例未安装模组加载器。");
+            app::hint(ui, "在下载页安装带加载器的版本，再创建实例以添加模组。");
         }
         return;
     }
@@ -853,9 +850,9 @@ fn details(
         app::hint(
             ui,
             if app.service.game.is_some() {
-                "游戏在跑，会写文件的操作会先提醒。"
+                "游戏运行中，修改文件前需先退出游戏。"
             } else {
-                "任务在跑，会写文件的操作会先提醒；任务随时能取消。"
+                "任务进行中，修改文件前需先结束或取消任务。"
             },
         );
     }

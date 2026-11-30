@@ -9,7 +9,7 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
     }
     let width = ui.available_width();
     let wide = width >= 960.0;
-    let gap = 24.0;
+    let gap = 20.0;
     let height = ui.available_height().clamp(520.0, 640.0);
     let aside_height = if wide { height } else { 460.0 };
     let total_height = if wide {
@@ -31,7 +31,7 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
     draw_card(ui, launch_rect);
     draw_card(ui, aside_rect);
     let banner_height = if height >= 500.0 {
-        224.0
+        192.0
     } else if height >= 440.0 {
         186.0
     } else {
@@ -138,6 +138,43 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
             app.remember_instance();
         }
     }
+    if let Some(instance) = app
+        .service
+        .instances
+        .iter()
+        .find(|instance| instance.id == app.service.selected)
+    {
+        let settings = instance.effective_settings(&app.settings);
+        let java = if settings.auto_java {
+            "自动匹配"
+        } else {
+            "手动指定"
+        };
+        let memory = if settings.auto_memory {
+            "自动分配".to_owned()
+        } else {
+            format!("{} MiB", settings.memory)
+        };
+        launch.add_space(16.0);
+        launch.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 20.0;
+            ui.label(
+                RichText::new(format!("Java · {java}"))
+                    .size(12.0)
+                    .color(theme::muted()),
+            )
+            .on_hover_text(if settings.auto_java {
+                "按游戏版本选择 Java"
+            } else {
+                &settings.java_path
+            });
+            ui.label(
+                RichText::new(format!("内存 · {memory}"))
+                    .size(12.0)
+                    .color(theme::muted()),
+            );
+        });
+    }
     if app.service.busy() || !app.service.notice.is_empty() {
         launch.add_space(16.0);
         let status = if app.service.busy() {
@@ -159,9 +196,9 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
         if app::primary_button(
             &mut actions,
             if app.service.installed.is_empty() {
-                "安装 Minecraft  →"
+                "安装 Minecraft"
             } else {
-                "创建游戏实例  →"
+                "创建游戏实例"
             },
         ) {
             if app.service.installed.is_empty() {
@@ -176,7 +213,7 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
         theme::toolbar(&mut actions, |ui| {
             if app.service.game.is_some() {
                 crate::log_ui::controls(ui, app);
-            } else if app::primary_button(ui, "启动游戏 →") && !app.blocked(ui.ctx(), "启动游戏")
+            } else if app::primary_button(ui, "启动游戏") && !app.blocked(ui.ctx(), "启动游戏")
             {
                 app.service.launch(&app.settings, &app.accounts, ui.ctx());
             }
@@ -253,7 +290,7 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
                 .list
                 .current()
                 .map(|a| a.name.as_str())
-                .unwrap_or("还没有账号"),
+                .unwrap_or("未选择账号"),
         )
         .size(16.0)
         .family(theme::bold_family())
@@ -283,10 +320,10 @@ pub fn home(ui: &mut Ui, app: &mut NsclApp) {
 }
 
 fn draw_card(ui: &Ui, rect: Rect) {
-    ui.painter().rect_filled(rect, 18.0, theme::card_bg());
+    ui.painter().rect_filled(rect, 12.0, theme::card_bg());
     ui.painter().rect_stroke(
         rect,
-        18.0,
+        12.0,
         Stroke::new(1.0, theme::card_border()),
         egui::StrokeKind::Inside,
     );
@@ -343,13 +380,13 @@ fn hero_copy(app: &NsclApp) -> Hero {
     }
     if app.service.installed.is_empty() {
         Hero {
-            title: "先装个版本".into(),
-            sub: "下载页挑好版本和加载器，装完回这里启动".into(),
+            title: "安装 Minecraft".into(),
+            sub: "选择游戏版本，安装后即可启动".into(),
         }
     } else {
         Hero {
-            title: "还没建实例".into(),
-            sub: "用已经装好的版本，在下面建一个".into(),
+            title: "创建游戏实例".into(),
+            sub: "从已安装的版本创建实例".into(),
         }
     }
 }
@@ -406,9 +443,9 @@ fn banner_mesh(
     });
     for row in 0..=32 {
         let y = rect.top() + rect.height() * row as f32 / 32.0;
-        let dy = (18.0 - (y - rect.top())).max(0.0);
+        let dy = (12.0 - (y - rect.top())).max(0.0);
         let inset = if dy > 0.0 {
-            18.0 - (324.0 - dy * dy).sqrt()
+            12.0 - (144.0 - dy * dy).sqrt()
         } else {
             0.0
         };
@@ -540,7 +577,7 @@ fn hero_text(p: &egui::Painter, rect: Rect, on_art: bool, hero: &Hero) {
     let (kicker, title, sub) = if on_art {
         (
             Color32::from_rgb(0xb4, 0xd2, 0xbf),
-            theme::heading(),
+            Color32::from_rgb(0xf0, 0xf5, 0xf1),
             Color32::from_rgb(0xb8, 0xd2, 0xc3),
         )
     } else {
@@ -1694,7 +1731,7 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
                     release
                         .body
                         .as_deref()
-                        .unwrap_or("这个版本没写更新说明。")
+                        .unwrap_or("暂无更新说明。")
                         .chars()
                         .take(8000)
                         .collect::<String>(),
@@ -1702,16 +1739,20 @@ pub fn about(ui: &mut Ui, app: &mut NsclApp) {
             });
         }
         ui.add_space(20.0);
-        egui::CollapsingHeader::new("功能概览").show(ui, |ui| {
+        egui::CollapsingHeader::new("支持的功能").show(ui, |ui| {
             app::body(
                 ui,
-                "原版和三种加载器一键装好；拖进 mrpack 就能开玩；局域网联机不用自己开端口；服主可以发一份带公告的客户端。离线账号能拉 LittleSkin 皮肤，装了 YSM 的实例还能在启动器里看模型。",
+                "游戏安装：原版、Forge、Fabric、NeoForge、Quilt，以及本地 OptiFine 导入。",
             );
+            ui.add_space(6.0);
+            app::body(ui, "实例管理：模组、整合包、备份与恢复、存档和截图。");
+            ui.add_space(6.0);
+            app::body(ui, "账号与联机：Microsoft、外置认证、离线账号和联机房间。");
         });
         ui.add_space(18.0);
         app::heading(ui, "设计参考与致谢");
         ui.add_space(10.0);
-        app::body(ui, "安装流程、资源分类和实例管理参考了下面这几个启动器。");
+        app::body(ui, "感谢以下项目提供的设计参考。");
         ui.add_space(10.0);
         theme::toolbar(ui, |ui| {
             for (name, url) in [

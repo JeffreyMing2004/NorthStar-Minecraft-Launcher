@@ -8,7 +8,7 @@ use egui::{FontId, RichText, Ui, Vec2};
 pub fn show(ui: &mut Ui, app: &mut NsclApp) {
     if app.service.busy() {
         theme::card(24).show(ui, |ui| {
-            app::hint(ui, "有任务在跑，结束或取消后才能改设置。");
+            app::hint(ui, "任务进行中，结束或取消后可修改设置。");
             task_status(ui, app);
         });
         return;
@@ -22,7 +22,7 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
                 ui.set_min_width(width);
                 ui.add(
                     egui::Label::new(
-                        RichText::new("保存后生效，个别设置要下次启动才算。")
+                        RichText::new("修改后请保存设置。")
                             .size(13.0)
                             .color(theme::muted()),
                     )
@@ -89,7 +89,7 @@ pub fn show(ui: &mut Ui, app: &mut NsclApp) {
                         .text("界面与字体缩放"),
                 );
                 ui.checkbox(&mut app.settings.appearance.reduced_motion, "减少界面动画");
-                ui.label("Tab 换焦点，Enter 或空格按下，F1 看全部快捷键，Ctrl+0 把缩放调回 100%。");
+                ui.label("Tab 切换焦点 · Enter / 空格确认 · F1 查看快捷键 · Ctrl+0 重置缩放");
             });
         });
 }
@@ -145,10 +145,7 @@ fn java(ui: &mut Ui, app: &mut NsclApp) {
             }
         });
         ui.add_space(10.0);
-        app::hint(
-            ui,
-            "默认按实例需要挑已装的 Java；也可以点「浏览…」或直接填路径，换哪个都行。",
-        );
+        app::hint(ui, "自动匹配游戏所需的 Java，或手动选择可执行文件。");
         ui.add_space(12.0);
         theme::toolbar(ui, |ui| {
             if download_button(ui, "扫描 Java", !app.service.java_busy) {
@@ -228,7 +225,7 @@ fn java(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
         app::hint(
             ui,
-            "下载 Temurin JRE 装进启动器目录，开了自动选择就会用它。只支持 Windows。",
+            "下载并安装 Temurin JRE，支持自动匹配。仅适用于 Windows。",
         );
         if !app.service.java_status.is_empty() {
             ui.add_space(10.0);
@@ -276,7 +273,7 @@ fn memory(ui: &mut Ui, app: &mut NsclApp) {
                             .color(theme::accent()),
                     );
                     ui.add_space(10.0);
-                    app::hint(ui, "每次启动按可用内存重算，给系统留一点。");
+                    app::hint(ui, "启动时按可用内存分配，并为系统预留空间。");
                 }
                 Err(error) => app::hint(ui, &error),
             }
@@ -328,7 +325,7 @@ fn directories(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(10.0);
         app::hint(
             ui,
-            "默认用启动器所在目录，里面有 .minecraft 就优先用它。切目录不会搬动或删除已有文件。",
+            "默认使用启动器目录中的 .minecraft；若不存在，则使用启动器目录。切换目录不移动已有文件。",
         );
         app::hint(ui, "保存后会扫 versions 目录，认出别的启动器装过的版本。");
         app::hint(
@@ -454,7 +451,7 @@ fn save(app: &mut NsclApp) {
                 app.service.refresh(&app.settings);
                 app.service.invalidate_versions();
                 app.service.notice.clear();
-                "已保存，新任务会用这个下载源和游戏目录。".to_owned()
+                "设置已保存，将用于后续任务。".to_owned()
             }
             Err(e) => e,
         };
@@ -493,12 +490,9 @@ fn server(ui: &mut Ui, app: &mut NsclApp) {
             );
             ui.add_space(6.0);
             if forced {
-                app::hint(ui, "服务器配置里已经要求收起，这一项不用再勾。");
+                app::hint(ui, "已由服务器配置隐藏联机入口。");
             } else {
-                app::hint(
-                    ui,
-                    "发给玩家的客户端建议勾上。联机还在，只是挪到「更多」里，免得玩家以为这是个联机工具。",
-                );
+                app::hint(ui, "将联机入口移至「更多」，适用于服务器分发的客户端。");
             }
             ui.add_space(14.0);
             if let Some(loaded) = &app.server {
@@ -531,9 +525,9 @@ fn server(ui: &mut Ui, app: &mut NsclApp) {
                 );
             } else if let Some(error) = &app.server_error {
                 app::body(ui, error);
-                app::hint(ui, "改好这个文件再重启启动器。");
+                app::hint(ui, "编辑配置后需重启启动器。");
             } else {
-                app::hint(ui, "没找到 nscl-server.json，现在按默认样子显示。");
+                app::hint(ui, "未加载服务器配置，使用默认界面。");
             }
             ui.add_space(12.0);
             if download_button(ui, "生成配置模板", true) {
@@ -541,7 +535,7 @@ fn server(ui: &mut Ui, app: &mut NsclApp) {
                 match crate::server_profile::write_template(&root) {
                     Ok(path) => {
                         app.save_status =
-                            format!("模板已写到 {}，改完重启启动器生效。", path.display())
+                            format!("模板已保存至 {}，编辑后重启生效。", path.display())
                     }
                     Err(error) => app.save_status = error,
                 }
@@ -568,7 +562,7 @@ fn banner(ui: &mut Ui, app: &mut NsclApp) {
         ui.add_space(12.0);
         match app.settings.appearance.banner.style {
             BannerStyle::Builtin => {
-                app::hint(ui, "内置的山脊插画，想换色调就改下面的主题色。");
+                app::hint(ui, "山脊插画，色调跟随主题色。");
             }
             BannerStyle::Image => {
                 ui.horizontal(|ui| {
@@ -596,7 +590,7 @@ fn banner(ui: &mut Ui, app: &mut NsclApp) {
                     }
                 });
                 ui.add_space(10.0);
-                app::hint(ui, "图片居中裁切铺满，左侧自动压暗，标题看得清。");
+                app::hint(ui, "图片居中裁切，左侧加深以保证文字清晰。");
             }
             BannerStyle::Solid => {
                 ui.horizontal(|ui| {
@@ -625,7 +619,7 @@ fn banner(ui: &mut Ui, app: &mut NsclApp) {
                     }
                 });
                 ui.add_space(10.0);
-                app::hint(ui, "纯色底上加了点渐变和月亮，不会是一整块死色。");
+                app::hint(ui, "使用所选背景色，搭配渐变与月亮图案。");
             }
         }
         ui.add_space(14.0);
@@ -639,7 +633,7 @@ fn banner(ui: &mut Ui, app: &mut NsclApp) {
             });
         });
         ui.add_space(10.0);
-        app::hint(ui, "影响按钮、导航高亮和横幅光晕；关掉就跟着主题走。");
+        app::hint(ui, "用于按钮、导航高亮和横幅。关闭后恢复默认主题色。");
         let banner = app.settings.appearance.banner.clone();
         app.banner.sync(&banner, ui.ctx());
         if !app.banner.error().is_empty() {

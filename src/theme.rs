@@ -31,29 +31,29 @@ fn accent_override() -> Option<Color32> {
 
 pub fn window_bg() -> Color32 {
     choose(
-        Color32::from_rgb(0x10, 0x16, 0x18),
-        Color32::from_rgb(0xed, 0xf3, 0xef),
+        Color32::from_rgb(0x15, 0x17, 0x19),
+        Color32::from_rgb(0xf3, 0xf4, 0xf5),
         Color32::BLACK,
     )
 }
 pub fn topbar_bg() -> Color32 {
     choose(
-        Color32::from_rgb(0x14, 0x1b, 0x1d),
+        Color32::from_rgb(0x19, 0x1c, 0x1e),
         Color32::from_rgb(0xff, 0xff, 0xff),
         Color32::BLACK,
     )
 }
 pub fn card_bg() -> Color32 {
     choose(
-        Color32::from_rgb(0x1a, 0x22, 0x25),
+        Color32::from_rgb(0x1e, 0x21, 0x24),
         Color32::from_rgb(0xff, 0xff, 0xff),
         Color32::BLACK,
     )
 }
 pub fn card_border() -> Color32 {
     choose(
-        Color32::from_rgb(0x2c, 0x38, 0x39),
-        Color32::from_rgb(0xb6, 0xc5, 0xbc),
+        Color32::from_rgb(0x33, 0x38, 0x3b),
+        Color32::from_rgb(0xd2, 0xd7, 0xd4),
         Color32::WHITE,
     )
 }
@@ -158,21 +158,21 @@ pub fn hover() -> Color32 {
 }
 pub fn secondary_bg() -> Color32 {
     choose(
-        Color32::from_rgb(0x24, 0x30, 0x2e),
-        Color32::from_rgb(0xe4, 0xee, 0xe7),
+        Color32::from_rgb(0x29, 0x2e, 0x30),
+        Color32::from_rgb(0xeb, 0xee, 0xec),
         Color32::BLACK,
     )
 }
 pub fn secondary_border() -> Color32 {
     choose(
-        Color32::from_rgb(0x3a, 0x4a, 0x44),
+        Color32::from_rgb(0x42, 0x49, 0x46),
         Color32::from_rgb(0xa0, 0xb8, 0xa8),
         Color32::WHITE,
     )
 }
 pub fn input_bg() -> Color32 {
     choose(
-        Color32::from_rgb(0x13, 0x1b, 0x1c),
+        Color32::from_rgb(0x18, 0x1b, 0x1d),
         Color32::from_rgb(0xf6, 0xfa, 0xf7),
         Color32::BLACK,
     )
@@ -220,7 +220,7 @@ pub fn star() -> Color32 {
     )
 }
 pub const CONTROL_HEIGHT: f32 = 40.0;
-pub const CONTROL_GAP: f32 = 12.0;
+pub const CONTROL_GAP: f32 = 10.0;
 pub const TAB_GAP: f32 = 8.0;
 
 pub fn toolbar<R>(
@@ -237,7 +237,7 @@ pub fn card(padding: i8) -> Frame {
     Frame::default()
         .fill(card_bg())
         .stroke(Stroke::new(1.0, card_border()))
-        .corner_radius(18.0)
+        .corner_radius(12.0)
         .inner_margin(egui::Margin::same(padding))
 }
 
@@ -431,9 +431,8 @@ pub fn icon(p: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
 
 pub fn section_heading(ui: &mut egui::Ui, title: &str, symbol: Icon) {
     ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
-        ui.painter().rect_filled(rect, 10.0, nav_active_bg());
-        icon(ui.painter(), rect.shrink(8.0), symbol, accent());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(22.0, 28.0), egui::Sense::hover());
+        icon(ui.painter(), rect.shrink(2.0), symbol, muted());
         ui.label(
             egui::RichText::new(title)
                 .size(17.0)
@@ -441,7 +440,7 @@ pub fn section_heading(ui: &mut egui::Ui, title: &str, symbol: Icon) {
                 .color(heading()),
         );
     });
-    ui.add_space(18.0);
+    ui.add_space(16.0);
 }
 
 pub fn apply(ctx: &Context) {
@@ -492,7 +491,7 @@ fn apply_palette(ctx: &Context) {
         style.visuals.hyperlink_color = accent();
         style.visuals.selection.bg_fill = nav_active_bg();
         style.visuals.selection.stroke = Stroke::new(1.0, accent());
-        style.visuals.window_corner_radius = egui::CornerRadius::same(16);
+        style.visuals.window_corner_radius = egui::CornerRadius::same(12);
         style.visuals.window_stroke = Stroke::new(1.0, card_border());
         style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, card_border());
         for visuals in [
@@ -500,7 +499,7 @@ fn apply_palette(ctx: &Context) {
             &mut style.visuals.widgets.hovered,
             &mut style.visuals.widgets.active,
         ] {
-            visuals.corner_radius = egui::CornerRadius::same(10);
+            visuals.corner_radius = egui::CornerRadius::same(6);
             visuals.bg_stroke = Stroke::new(1.0, secondary_border());
             visuals.fg_stroke = Stroke::new(1.0, body_text());
         }
@@ -512,7 +511,7 @@ fn apply_palette(ctx: &Context) {
         style.visuals.widgets.active.bg_fill = hover();
         style.visuals.widgets.active.weak_bg_fill = hover();
         style.spacing.item_spacing = egui::vec2(CONTROL_GAP, CONTROL_GAP);
-        style.spacing.button_padding = egui::vec2(16.0, 10.0);
+        style.spacing.button_padding = egui::vec2(14.0, 8.0);
         style.spacing.interact_size.y = CONTROL_HEIGHT;
         style.spacing.icon_width = 16.0;
         style.animation_time = 0.12;

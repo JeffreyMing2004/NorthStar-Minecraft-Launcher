@@ -67,13 +67,9 @@ fn saved_accounts(ui: &mut Ui, app: &mut NsclApp) {
                 theme::muted(),
             );
             ui.add_space(18.0);
-            ui.label(
-                RichText::new("还没有账号")
-                    .size(16.0)
-                    .color(theme::heading()),
-            );
+            ui.label(RichText::new("暂无账号").size(16.0).color(theme::heading()));
             ui.add_space(8.0);
-            app::hint(ui, "添加账号后，在这里切换身份。");
+            app::hint(ui, "添加 Microsoft、离线或外置认证账号。");
         });
         ui.add_space(46.0);
         return;
@@ -177,7 +173,7 @@ fn login(ui: &mut Ui, app: &mut NsclApp) {
         }
         ui.add_space(theme::CONTROL_GAP);
         egui::CollapsingHeader::new("其他登录方式").show(ui, |ui| {
-            if ui.button("设备代码登录（要应用开了这个流程）").clicked() {
+            if ui.button("使用设备代码登录").clicked() {
                 app.accounts
                     .login_device(&app.settings.microsoft_client_id, ui.ctx());
             }
@@ -240,11 +236,11 @@ fn login(ui: &mut Ui, app: &mut NsclApp) {
                     ui.add_space(10.0);
                     app::hint(
                         ui,
-                        "浏览器没弹出来，就把链接复制到地址栏。别关启动器。",
+                        "若浏览器未打开，请复制登录链接。登录期间请保持启动器运行。",
                     );
                     app::hint(
                         ui,
-                        "Edge 提示已有实例用了管理员权限时，先保存网页，再按提示用普通权限重开 Edge。",
+                        "若 Edge 提示权限冲突，请保存网页并以普通权限重新打开浏览器。",
                     );
                     ui.add_space(10.0);
                     let remaining = prompt

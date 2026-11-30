@@ -83,7 +83,7 @@ fn install_target(ui: &mut Ui, app: &mut NsclApp) {
         state.backup_before_change = true;
     }
     if app.service.content.mode == ContentMode::DownloadInstance {
-        app::hint(ui, "按目标实例挑兼容版本，装之前能看依赖方案。");
+        app::hint(ui, "按目标实例筛选兼容版本，安装前可查看依赖。");
     }
     ui.add_space(10.0);
 }
@@ -127,7 +127,7 @@ fn catalog(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
                         if app.service.busy() {
                             "正在获取资源"
                         } else if app.service.content.searched {
-                            "没搜到，换个词试试。"
+                            "未找到相关结果，请更换关键词。"
                         } else {
                             "输关键词搜，留空看热门。"
                         },
@@ -135,9 +135,7 @@ fn catalog(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
                     app::hint(
                         ui,
                         match kind {
-                            ContentKind::Mod => {
-                                "选个目标实例，就能按它的版本筛模组，依赖一起装上。"
-                            }
+                            ContentKind::Mod => "选择目标实例以筛选兼容模组并安装依赖。",
                             ContentKind::Modpack => "整合包会安装为独立实例。",
                             _ => "按当前实例的版本筛，装好后在游戏里启用。",
                         },
@@ -252,7 +250,7 @@ fn versions(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
         if kind == ContentKind::Mod
             && app.service.content.mode == crate::service::content::ContentMode::Download
         {
-            "所有发布版本。下载后把 JAR 丢进实例的 mods 目录，或者在这里按实例装。"
+            "显示全部发布版本。可按实例安装，或下载 JAR 后放入 mods 目录。"
         } else if kind == ContentKind::Mod {
             "选个和目标实例对得上的版本，确认依赖再装。"
         } else if kind != ContentKind::Modpack {
@@ -272,7 +270,7 @@ fn versions(ui: &mut Ui, app: &mut NsclApp, kind: ContentKind) {
                     if app.service.busy() {
                         "正在获取发布版本"
                     } else {
-                        "这个项目没有能下载的版本。"
+                        "此项目暂无可下载版本。"
                     },
                 );
             }

@@ -214,9 +214,9 @@ impl NsclApp {
         }
         let stage = self.service.progress.stage.trim().to_owned();
         let text = if stage.is_empty() {
-            format!("任务还没跑完，不能{action}。进度和取消都在「下载任务中心」。")
+            format!("任务进行中，暂时无法{action}。可在下载任务中心查看进度或取消。")
         } else {
-            format!("正在{stage}，这会儿不能{action}。进度和取消都在「下载任务中心」。")
+            format!("{stage}，暂时无法{action}。可在下载任务中心查看进度或取消。")
         };
         self.toast(ctx, text);
         true
@@ -332,7 +332,7 @@ impl eframe::App for NsclApp {
             self.service.pending_java_launch = None;
             if self.service.work_pending() {
                 ui.centered_and_justified(|ui| {
-                    ui.label("正在收尾，存完就退出");
+                    ui.label("正在保存任务状态…");
                 });
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             } else {
@@ -487,7 +487,7 @@ impl NsclApp {
                         } else if self.service.game.is_some() {
                             "游戏正在运行"
                         } else if self.updates.available() {
-                            "有新版本，去「更多」里更新"
+                            "有可用更新"
                         } else {
                             "就绪"
                         };
@@ -594,7 +594,7 @@ impl NsclApp {
             return;
         }
         if self.service.busy() || self.service.game.is_some() {
-            self.service.error = Some("先把当前任务停掉、退出游戏，再导入。".into());
+            self.service.error = Some("请结束当前任务并退出游戏后导入。".into());
             return;
         }
         let Some(instance) = self
@@ -645,11 +645,11 @@ impl NsclApp {
         // A drop belongs to one task, even if egui requests another layout pass.
         ctx.input_mut(|i| i.raw.dropped_files.clear());
         if files.len() != 1 {
-            self.service.error = Some("一次拖一个整合包。".into());
+            self.service.error = Some("每次只能导入一个整合包。".into());
             return;
         }
         if self.service.busy() || self.service.game.is_some() {
-            self.service.error = Some("先把当前任务停掉、退出游戏，再把整合包拖进来。".into());
+            self.service.error = Some("请结束当前任务并退出游戏后导入整合包。".into());
             return;
         }
         if self.page == Page::Downloads {
@@ -767,13 +767,10 @@ impl NsclApp {
                 let nav_width = (97.0 * navigation.len() as f32 + 41.0).min(rect.width() - 32.0);
                 let navigation_rect =
                     egui::Rect::from_center_size(center, Vec2::new(nav_width, 50.0));
-                ui.painter()
-                    .rect_filled(navigation_rect, 15.0, theme::input_bg());
-                ui.painter().rect_stroke(
-                    navigation_rect,
-                    15.0,
+                ui.painter().hline(
+                    navigation_rect.x_range(),
+                    navigation_rect.bottom(),
                     egui::Stroke::new(1.0, theme::card_border()),
-                    egui::StrokeKind::Inside,
                 );
                 let mut nav = ui.new_child(
                     UiBuilder::new()
@@ -840,7 +837,14 @@ fn navigation_button(ui: &mut Ui, page: Page, selected: bool, width: f32) -> egu
     } else {
         theme::nav_text()
     };
-    ui.painter().rect_filled(rect, 10.0, fill);
+    ui.painter().rect_filled(rect, 6.0, fill);
+    if selected {
+        ui.painter().hline(
+            (rect.left() + 14.0)..=(rect.right() - 14.0),
+            rect.bottom() + 6.0,
+            egui::Stroke::new(2.0, theme::accent()),
+        );
+    }
     if width >= 70.0 {
         theme::icon(
             ui.painter(),
@@ -915,7 +919,7 @@ impl Default for ButtonStyle {
             fill: Color32::TRANSPARENT,
             hover: theme::hover(),
             active: theme::hover(),
-            radius: 10.0,
+            radius: 6.0,
             min_size: Vec2::ZERO,
             padding: Vec2::new(16.0, 10.0),
             stroke: None,
@@ -1039,9 +1043,9 @@ pub fn primary_button(ui: &mut Ui, label: &str) -> bool {
                 if label == "保存设置" {
                     100.0
                 } else {
-                    200.0
+                    160.0
                 },
-                46.0,
+                42.0,
             ),
             ..Default::default()
         },
