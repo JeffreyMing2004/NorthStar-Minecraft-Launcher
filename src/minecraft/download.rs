@@ -1,5 +1,6 @@
 use super::{ProxyMode, Result, Source};
 mod resume;
+mod segments;
 use reqwest::blocking::{Client, ClientBuilder};
 use serde::de::DeserializeOwned;
 use sha1::{Digest, Sha1};
@@ -9,7 +10,7 @@ use std::{
     io::{Read, Write},
     path::{Component, Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -33,6 +34,7 @@ pub struct Downloader {
     client: Client,
     reporter: Reporter,
     progress: Arc<Mutex<(Progress, Instant)>>,
+    gate: Arc<Gate>,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +50,7 @@ impl Downloader {
         let base = source.base()?;
         let builder = Client::builder()
             .user_agent(concat!("NSCL/", env!("CARGO_PKG_VERSION")))
+            .pool_max_idle_per_host(source.parallelism())
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(180))
             .redirect(reqwest::redirect::Policy::limited(8));
@@ -69,7 +72,36 @@ impl Downloader {
             client,
             reporter,
             progress: Arc::new(Mutex::new((Progress::default(), Instant::now()))),
+            gate: Arc::new(Gate::new()),
         })
+    }
+
+    /// Waits for a free socket slot. File workers and per-file ranges draw from the
+    /// same budget, so one large file never crowds out the rest of the queue.
+    fn connection(&self, stopped: Option<&AtomicBool>) -> Result<Connection> {
+        let limit = self.source.parallelism();
+        loop {
+            self.check_cancelled()?;
+            if stopped.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                return Err("分段下载已停止。".into());
+            }
+            let mut active = self.gate.active.lock().unwrap();
+            if *active < limit {
+                *active += 1;
+                return Ok(Connection(self.gate.clone()));
+            }
+            let (released, _) = self
+                .gate
+                .freed
+                .wait_timeout(active, Duration::from_millis(20))
+                .unwrap();
+            drop(released);
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::minecraft) fn active_connections(&self) -> usize {
+        *self.gate.active.lock().unwrap()
     }
 
     pub fn check_cancelled(&self) -> Result<()> {
@@ -129,6 +161,21 @@ impl Downloader {
         if let Some(event) = event {
             (self.reporter)(event);
         }
+    }
+
+    /// Drops bytes this worker reported for an attempt that was thrown away, so a
+    /// fallback transfer cannot push the shared counter past the known total.
+    fn rewind(&self, bytes: u64) {
+        if bytes == 0 {
+            return;
+        }
+        let event = {
+            let mut state = self.progress.lock().unwrap();
+            state.0.bytes_downloaded = state.0.bytes_downloaded.saturating_sub(bytes);
+            state.1 = Instant::now();
+            state.0.clone()
+        };
+        (self.reporter)(event);
     }
 
     pub fn json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
@@ -236,7 +283,7 @@ impl Downloader {
         let next = AtomicUsize::new(0);
         let error = Mutex::new(None);
         std::thread::scope(|scope| {
-            for _ in 0..4.min(jobs.len()) {
+            for _ in 0..self.source.parallelism().min(jobs.len()) {
                 scope.spawn(|| {
                     loop {
                         if error.lock().unwrap().is_some() {
@@ -279,6 +326,38 @@ impl Downloader {
             Ok(())
         }
     }
+}
+
+/// Shared socket budget. Waiting is a condition variable rather than a poll loop so
+/// dozens of range workers cost nothing while they are queued.
+struct Gate {
+    active: Mutex<usize>,
+    freed: Condvar,
+}
+
+impl Gate {
+    fn new() -> Self {
+        Self {
+            active: Mutex::new(0),
+            freed: Condvar::new(),
+        }
+    }
+}
+
+struct Connection(Arc<Gate>);
+impl Drop for Connection {
+    fn drop(&mut self) {
+        let mut active = self.0.active.lock().unwrap();
+        *active = active.saturating_sub(1);
+        drop(active);
+        self.0.freed.notify_one();
+    }
+}
+
+fn content_range(value: &str) -> Option<(u64, u64, u64)> {
+    let (bounds, total) = value.strip_prefix("bytes ")?.split_once('/')?;
+    let (start, end) = bounds.split_once('-')?;
+    Some((start.parse().ok()?, end.parse().ok()?, total.parse().ok()?))
 }
 
 fn configure_proxy(builder: ClientBuilder, mode: ProxyMode) -> ClientBuilder {

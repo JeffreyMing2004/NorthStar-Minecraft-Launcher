@@ -52,6 +52,15 @@ fn run() -> Result<(), String> {
                 settings.source.kind = SourceKind::Custom;
                 settings.source.custom_base = arguments.next().ok_or("缺少镜像根地址")?;
             }
+            "--download-threads" => {
+                settings.source.parallel_downloads = arguments
+                    .next()
+                    .ok_or("缺少下载线程数")?
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|n| (1..=16).contains(n))
+                    .ok_or("下载线程数应为 1–16")?;
+            }
             "--no-fallback" => settings.source.fallback_to_official = false,
             "--game-dir" => settings.game_directory = arguments.next().ok_or("缺少游戏目录")?,
             "--java" => {
@@ -324,6 +333,6 @@ fn run() -> Result<(), String> {
 
 fn help() {
     println!(
-        "NSCL 客户端工具\n命令：list [搜索词]、loaders <MC版本> --loader forge|fabric|quilt|neoforge、install <版本> [--loader forge|fabric|quilt|neoforge] [--loader-version 版本]、installed、instances、java、login（浏览器）、login-device（设备代码）、inspect <实例或版本>、launch <实例或版本>\n参数：--source official|bmclapi|custom、--mirror URL、--no-fallback、--game-dir PATH、--java PATH、--offline、--username NAME、--demo、--limit N\nCLI 使用已选择的身份，--offline / --username 明确切换为离线测试。inspect 会隐藏正版令牌。"
+        "NSCL 客户端工具\n命令：list [搜索词]、loaders <MC版本> --loader forge|fabric|quilt|neoforge、install <版本> [--loader forge|fabric|quilt|neoforge] [--loader-version 版本]、installed、instances、java、login（浏览器）、login-device（设备代码）、inspect <实例或版本>、launch <实例或版本>\n参数：--source official|bmclapi|custom、--mirror URL、--no-fallback、--download-threads 1..16、--game-dir PATH、--java PATH、--offline、--username NAME、--demo、--limit N\nCLI 使用已选择的身份，--offline / --username 明确切换为离线测试。inspect 会隐藏正版令牌。"
     );
 }

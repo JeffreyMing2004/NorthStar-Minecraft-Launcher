@@ -38,6 +38,7 @@ pub struct Source {
     pub custom_base: String,
     pub fallback_to_official: bool,
     pub proxy_mode: ProxyMode,
+    pub parallel_downloads: u8,
     #[serde(skip)]
     pub paused: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -49,6 +50,7 @@ impl Default for Source {
             custom_base: String::new(),
             fallback_to_official: true,
             proxy_mode: ProxyMode::System,
+            parallel_downloads: 8,
             paused: Default::default(),
         }
     }
@@ -66,6 +68,10 @@ impl SourceKind {
 }
 
 impl Source {
+    pub fn parallelism(&self) -> usize {
+        self.parallel_downloads.clamp(1, 16) as usize
+    }
+
     pub(crate) fn official_url(&self, value: &str) -> Result<String> {
         Ok(canonical_url(&valid_url(value)?, self.base()?.as_ref()).to_string())
     }

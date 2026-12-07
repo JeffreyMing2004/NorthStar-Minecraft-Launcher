@@ -384,6 +384,15 @@ fn network(ui: &mut Ui, app: &mut NsclApp) {
             "镜像失败或校验不通过时回退到官方源",
         );
         ui.add_space(16.0);
+        ui.add(
+            egui::Slider::new(&mut app.settings.source.parallel_downloads, 1..=16)
+                .text("下载线程数"),
+        );
+        app::hint(
+            ui,
+            "用于游戏、模组和整合包资源，默认 8 路连接。大文件自动分段，不支持时使用普通下载；网络不稳定时可调低。",
+        );
+        ui.add_space(16.0);
         ui.label("下载连接方式");
         ui.add_space(10.0);
         egui::ComboBox::from_id_salt("download-proxy-mode")

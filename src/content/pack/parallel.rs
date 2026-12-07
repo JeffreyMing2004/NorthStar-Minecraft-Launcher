@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 // Keep workers busy when individual files have different download/verification times.
 // Results retain manifest order; an error stops workers from taking more queued files.
-pub(super) fn parallel_map<T: Sync, R: Send>(
+pub(in crate::content) fn parallel_map<T: Sync, R: Send>(
     items: &[T],
     downloader: &Downloader,
     work: impl Fn(&T) -> Result<R> + Sync,
@@ -12,7 +12,7 @@ pub(super) fn parallel_map<T: Sync, R: Send>(
     let next = AtomicUsize::new(0);
     let failed = AtomicBool::new(false);
     let results = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..4.min(items.len()))
+        let workers: Vec<_> = (0..downloader.source.parallelism().min(items.len()))
             .map(|_| {
                 scope.spawn(|| {
                     let mut results = Vec::new();
@@ -60,7 +60,15 @@ mod tests {
     };
 
     fn downloader(cancel: Arc<AtomicBool>) -> Downloader {
-        Downloader::new(Default::default(), cancel, Arc::new(|_| {})).unwrap()
+        Downloader::new(
+            crate::minecraft::Source {
+                parallel_downloads: 4,
+                ..Default::default()
+            },
+            cancel,
+            Arc::new(|_| {}),
+        )
+        .unwrap()
     }
 
     #[test]

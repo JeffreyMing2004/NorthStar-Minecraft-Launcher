@@ -286,6 +286,19 @@ fn default_source_tries_bangbang93_then_official_and_preserves_manual_choices() 
 }
 
 #[test]
+fn old_download_settings_get_eight_connections_and_invalid_limits_are_clamped() {
+    let mut source: Source = serde_json::from_value(json!({"kind":"Bmclapi"})).unwrap();
+    assert_eq!(source.parallelism(), 8);
+    source.parallel_downloads = 0;
+    assert_eq!(source.parallelism(), 1);
+    source.parallel_downloads = 255;
+    assert_eq!(source.parallelism(), 16);
+    source.parallel_downloads = 12;
+    let restored: Source = serde_json::from_value(serde_json::to_value(&source).unwrap()).unwrap();
+    assert_eq!(restored.parallelism(), 12);
+}
+
+#[test]
 fn old_source_settings_keep_system_proxy_and_direct_mode_roundtrips() {
     let mut source: Source = serde_json::from_value(json!({
         "kind": "Official", "custom_base": "", "fallback_to_official": true

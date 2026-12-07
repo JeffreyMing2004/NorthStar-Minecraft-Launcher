@@ -13,6 +13,14 @@ struct Resume {
     validator: Option<String>,
 }
 
+fn read_record(path: &Path) -> Option<Resume> {
+    fs::metadata(path)
+        .ok()
+        .filter(|m| m.len() < 16384)
+        .and_then(|_| fs::read(path).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+}
+
 #[cfg(test)]
 #[path = "resume_tests.rs"]
 mod tests;
@@ -37,14 +45,23 @@ impl Downloader {
             crate::instances::reject_link(path)?;
         }
         let mut errors = Vec::new();
+        // Bytes this call added to the shared counter. Discarding the partial file
+        // must give them back, otherwise a retry reports more than the file holds.
+        let mut reported = 0;
         for url in candidates {
+            let single_resume = read_record(&meta).is_some_and(|record| {
+                record.url == *url
+                    && record.sha1.eq_ignore_ascii_case(&job.sha1)
+                    && record.size == job.size
+                    && fs::metadata(&part).is_ok_and(|m| m.len() > 0)
+            });
+            if !single_resume && self.segmented(job, url, &part)? {
+                let _ = fs::remove_file(&meta);
+                return Ok(());
+            }
             for _ in 0..2 {
                 self.check_cancelled()?;
-                let stored: Option<Resume> = fs::metadata(&meta)
-                    .ok()
-                    .filter(|m| m.len() < 16384)
-                    .and_then(|_| fs::read(&meta).ok())
-                    .and_then(|b| serde_json::from_slice(&b).ok());
+                let stored = read_record(&meta);
                 let mut offset = match &stored {
                     Some(m)
                         if m.url == *url
@@ -58,12 +75,21 @@ impl Downloader {
                 if offset > job.size.unwrap_or(2 * 1024 * 1024 * 1024) {
                     offset = 0;
                 }
+                if offset == 0
+                    && reported > 0
+                    && fs::metadata(&part).is_ok_and(|meta| meta.len() > 0)
+                {
+                    // The previous attempt is being thrown away, so its bytes go too.
+                    self.rewind(reported);
+                    reported = 0;
+                }
                 if offset > 0 && verified(&part, &job.sha1, job.size)? {
                     replace_file(&part, &job.path)?;
                     let _ = fs::remove_file(&meta);
                     return Ok(());
                 }
                 let result = (|| -> Result<()> {
+                    let _connection = self.connection(None)?;
                     let mut request = self
                         .client
                         .get(url)
@@ -87,18 +113,7 @@ impl Downloader {
                             .get(CONTENT_RANGE)
                             .and_then(|v| v.to_str().ok())
                             .unwrap_or("");
-                        let parsed = range
-                            .strip_prefix("bytes ")
-                            .and_then(|v| v.split_once('/'))
-                            .and_then(|(bounds, total)| {
-                                bounds.split_once('-').and_then(|(a, b)| {
-                                    Some((
-                                        a.parse::<u64>().ok()?,
-                                        b.parse::<u64>().ok()?,
-                                        total.parse::<u64>().ok()?,
-                                    ))
-                                })
-                            });
+                        let parsed = content_range(range);
                         if !parsed.is_some_and(|(start, end, total)| {
                             start == offset
                                 && end >= start
@@ -176,6 +191,7 @@ impl Downloader {
                         }
                         file.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
                         hash.update(&buffer[..n]);
+                        reported += n as u64;
                         self.update(
                             &format!("下载 {}", job.path.file_name().unwrap().to_string_lossy()),
                             n as u64,
@@ -198,9 +214,17 @@ impl Downloader {
                     Ok(())
                 })();
                 match result {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => {
+                        segments::cleanup(job);
+                        return Ok(());
+                    }
                     Err(e) => {
                         self.check_cancelled()?;
+                        let kept = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+                        if kept == 0 || job.size.is_some_and(|size| kept > size) {
+                            self.rewind(reported);
+                            reported = 0;
+                        }
                         errors.push(format!("{url}: {e}"));
                     }
                 }

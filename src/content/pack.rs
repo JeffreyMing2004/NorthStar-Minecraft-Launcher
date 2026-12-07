@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 pub(super) mod curseforge;
-mod parallel;
+pub(super) mod parallel;
 mod update;
 use parallel::parallel_map;
 use std::{

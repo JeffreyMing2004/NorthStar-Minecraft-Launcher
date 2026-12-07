@@ -378,19 +378,13 @@ pub fn install_mods(
     let mut record = plan.previous.clone();
     let mut changes = BTreeMap::<String, Option<PathBuf>>::new();
     let mut new_files = BTreeMap::<String, InstalledFile>::new();
-    for (index, version) in plan.versions.iter().enumerate() {
+    for version in &plan.versions {
         target.check(version)?;
-        downloader.phase(
-            &format!(
-                "下载模组 {}/{}：{}",
-                index + 1,
-                plan.versions.len(),
-                version.name
-            ),
-            plan.versions.len(),
-        );
+    }
+    downloader.phase("下载并校验模组与依赖", plan.versions.len());
+    let cached = super::pack::parallel::parallel_map(&plan.versions, downloader, |version| {
         let file = version.file(ContentKind::Mod)?;
-        let cache = files::fetch(
+        let path = files::fetch(
             root,
             std::slice::from_ref(&file.url),
             &file.hashes,
@@ -398,6 +392,11 @@ pub fn install_mods(
             &file.filename,
             downloader,
         )?;
+        downloader.complete("模组与依赖已通过校验");
+        Ok(path)
+    })?;
+    for (version, cache) in plan.versions.iter().zip(cached) {
+        let file = version.file(ContentKind::Mod)?;
         let disabled = record
             .mods
             .get(&version.project_id)
