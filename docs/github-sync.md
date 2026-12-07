@@ -1,6 +1,6 @@
 # GitHub 与 CNB 双仓库推送
 
-本仓库为归档仓库，源码与构建配置已移除，仅保留 CNB 到 GitHub 的后备同步流水线与贡献者名单更新流水线。
+本仓库是 NorthStar Minecraft Launcher 的主仓库，仍在持续维护；WinUI3 迁移后的框架代码会提交到本仓库。旧版 Rust 源码与构建配置已移至归档仓库，本仓库保留 CNB 到 GitHub 的后备同步流水线与贡献者名单更新流水线。
 
 ## CNB 后备同步
 
