@@ -1,0 +1,250 @@
+using System.Diagnostics;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using NorthStar.Core;
+using NorthStar.WinUI.Models;
+using NorthStar.WinUI.ViewModels;
+
+namespace NorthStar.WinUI.Views;
+
+public sealed partial class InstancesPage : Page
+{
+    public InstancesViewModel ViewModel { get; } = new();
+    public InstancesPage() { InitializeComponent(); Refresh(); }
+    private void Refresh()
+    {
+        if (Search is null || GroupFilter is null || InstanceList is null) return;
+        ViewModel.Refresh(Search.Text, GroupFilter.SelectedItem as string ?? "全部实例");
+        InstanceList.SelectedItem = ViewModel.Filtered.FirstOrDefault(item => item.Id == App.Workspace.SelectedInstance?.Id) ?? ViewModel.Filtered.FirstOrDefault();
+        EmptyLabel.Visibility = ViewModel.Filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DetailsCard.Visibility = ViewModel.Filtered.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+    private void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => Refresh();
+    private void GroupChanged(object sender, SelectionChangedEventArgs args) => Refresh();
+    private void InstanceChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (InstanceList.SelectedItem is not InstanceModel instance || DetailName is null) return;
+        App.Workspace.SelectedInstance = instance;
+        DetailName.Text = instance.Name; DetailVersion.Text = instance.Description;
+        DetailInfo.Text = $"分组       {instance.Group}\n目录       {instance.Source?.Isolation}\nJava       自动 / 实例设置\n最近游玩   {instance.LastPlayed}";
+        PinButton.IsChecked = instance.IsPinned;
+    }
+    private async void PinInstance(object sender, RoutedEventArgs args)
+    {
+        if (InstanceList.SelectedItem is not InstanceModel { Source: GameInstance source } instance) return;
+        try { source.Pinned = PinButton.IsChecked == true; instance.IsPinned = source.Pinned; App.Workspace.Core.Instances.Save(source); Refresh(); }
+        catch (Exception error) { await Ui.ExplainAsync("保存失败", error.Message); }
+    }
+    private void NewInstance(object sender, RoutedEventArgs args) => App.MainWindow.Navigate("downloads");
+    private async void ImportInstance(object sender, RoutedEventArgs args)
+    {
+        var path = new TextBox { Header = "已有 .minecraft 目录或 .mrpack 文件的绝对路径" };
+        var dialog = Ui.Dialog("导入游戏", Ui.Stack(path, Ui.Text("已有目录会被添加为游戏目录，不移动或删除原文件。整合包安装到当前游戏目录。", 12)), "导入");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        try
+        {
+            var input = Path.GetFullPath(path.Text.Trim());
+            if (input.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase))
+            {
+                App.MainWindow.Navigate("tasks");
+                await App.Workspace.RunTaskAsync("导入整合包", Path.GetFileName(input), async (progress, ct) => await App.Workspace.Core.Content.ImportPackAsync(input, progress, ct));
+            }
+            else
+            {
+                if (!Directory.Exists(Path.Combine(input, "versions"))) throw new DirectoryNotFoundException("目录中未找到 versions 文件夹。");
+                App.Workspace.Settings.GameDirectory = input; App.Workspace.SaveSettings(); Refresh();
+            }
+        }
+        catch (Exception error) { await Ui.ExplainAsync("导入失败", error.Message); }
+    }
+    private async void LaunchInstance(object sender, RoutedEventArgs args) => await App.Workspace.LaunchAsync();
+    private async void StopInstance(object sender, RoutedEventArgs args)
+    {
+        var dialog = Ui.Dialog("结束游戏", Ui.Text("强制结束当前实例的 Java 进程？尚未保存的游戏进度可能丢失。"), "结束进程");
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary) App.Workspace.StopSelected();
+    }
+    private async void BackupInstance(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "退出后再进行备份，以避免写入中的世界文件不一致。"); return; }
+        await App.Workspace.RunTaskAsync("备份 " + source.Name, source.VersionId, async (_, ct) => await App.Workspace.Core.Instances.BackupAsync(source, ct));
+    }
+    private async void ArchiveInstance(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("实例正在运行", "请先退出游戏。"); return; }
+        var dialog = Ui.Dialog("移入回收目录", Ui.Text($"将 {instance.Name} 的独立目录移入游戏目录下的 trash？文件不会永久删除。"), "移入回收目录");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        try { App.Workspace.Core.Instances.Archive(source); App.Workspace.Reload(); Refresh(); }
+        catch (Exception error) { await Ui.ExplainAsync("移除失败", error.Message); }
+    }
+    private async void RestoreBackup(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "恢复操作需要游戏完全退出。"); return; }
+        var backups = App.Workspace.Core.Instances.Backups(source);
+        if (backups.Count == 0) { await Ui.ExplainAsync("暂无备份", "先创建一个实例备份。"); return; }
+        var picker = new ComboBox { Header = "恢复点", ItemsSource = backups.Select(Path.GetFileName).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var dialog = Ui.Dialog("恢复实例内容", Ui.Stack(picker, Ui.Text("恢复前会自动备份当前内容。选择的恢复点会替换模组、配置和存档。", 12)), "备份当前内容并恢复");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        await App.Workspace.RunTaskAsync("恢复 " + source.Name, Path.GetFileName(backups[picker.SelectedIndex]), async (_, ct) => await App.Workspace.Core.Instances.RestoreAsync(source, backups[picker.SelectedIndex], ct));
+    }
+    private async void CloneInstance(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "退出后再复制完整的实例内容。"); return; }
+        var name = new TextBox { Header = "新实例名称", Text = source.Name + " 副本", MaxLength = 64 };
+        var dialog = Ui.Dialog("克隆实例", name, "创建独立副本");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
+        await App.Workspace.RunTaskAsync("克隆 " + source.Name, source.VersionId, async (_, ct) => await App.Workspace.Core.Instances.CloneAsync(source, name.Text.Trim(), ct));
+    }
+    private async void ExportInstance(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "退出后再导出实例内容。"); return; }
+        var path = new TextBox { Header = "输出 .mrpack 文件绝对路径", Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), source.Id + ".mrpack") };
+        var saves = new CheckBox { Content = "包含存档", IsChecked = false };
+        var dialog = Ui.Dialog("导出整合包", Ui.Stack(path, saves, Ui.Text("包含本地模组与配置，默认不含存档、截图、账号和日志。", 12)), "导出");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (!Path.IsPathFullyQualified(path.Text)) { await Ui.ExplainAsync("路径无效", "请提供导出文件的绝对路径。"); return; }
+        await App.Workspace.RunTaskAsync("导出 " + source.Name, path.Text, async (_, ct) => await App.Workspace.Core.Content.ExportPackAsync(source, path.Text.Trim(), saves.IsChecked == true, ct));
+    }
+    private async void CheckModUpdates(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "更新模组需要退出当前实例。"); return; }
+        try
+        {
+            var service = new LocalContentService(App.Workspace.Core);
+            var updates = await service.UpdatesAsync(source);
+            if (updates.Count == 0) { await Ui.ExplainAsync("暂无更新", "Modrinth 未返回匹配当前游戏版本和加载器的新版本。已锁定或禁用的模组不会更新。"); return; }
+            var summary = Ui.Stack(Ui.Text("自动备份后更新以下模组："));
+            foreach (var update in updates) summary.Children.Add(Ui.Text(update.Mod.Name + " → " + update.FileName, 12));
+            var dialog = Ui.Dialog("确认模组更新", new ScrollViewer { Content = summary, MaxHeight = 400 }, "备份并更新");
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            await App.Workspace.RunTaskAsync("更新模组", source.Name, async (_, ct) => await service.ApplyUpdatesAsync(source, updates, ct));
+        }
+        catch (Exception error) { await Ui.ExplainAsync("检查更新失败", error.Message); }
+    }
+    private async void UpgradePack(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance) || App.Workspace.Tasks.Any(t => t.IsRunning)) { await Ui.ExplainAsync("请等待实例空闲", "退出游戏并等待当前任务结束后再预览整合包升级。"); return; }
+        var path = new TextBox { Header = "新版 .mrpack 文件绝对路径" };
+        var select = Ui.Dialog("预览整合包升级", Ui.Stack(path, Ui.Text("下载新包至临时目录，列出变更与本地修改冲突；确认前不改动当前实例。", 12)), "准备升级预览");
+        if (await select.ShowAsync() != ContentDialogResult.Primary) return;
+        try
+        {
+            var service = new PackUpdateService(App.Workspace.Core);
+            PackUpdatePlan? plan = null;
+            await App.Workspace.RunTaskAsync("准备整合包升级", source.Name, async (progress, ct) => plan = await service.PrepareAsync(source, path.Text.Trim(), progress, ct));
+            if (plan is null) { App.MainWindow.Navigate("tasks"); return; }
+            var changes = Ui.Stack(Ui.Text($"{plan.PreviousVersion} → {plan.NextVersion}"));
+            foreach (var change in plan.Changes.Take(200)) changes.Children.Add(Ui.Text(change, 12));
+            foreach (var conflict in plan.Conflicts.Take(100)) changes.Children.Add(Ui.Text("冲突：" + conflict, 12));
+            var replace = new CheckBox { Content = "我已核对冲突，允许替换有本地修改的受管文件", IsChecked = false };
+            if (plan.Conflicts.Count > 0) changes.Children.Add(replace);
+            changes.Children.Add(Ui.Text("升级前自动备份。存档、截图和个人游戏设置保持原状；可在「恢复备份」回退版本和内容。", 12));
+            var confirm = Ui.Dialog("确认升级", new ScrollViewer { Content = changes, MaxHeight = 420 }, "备份并升级");
+            confirm.IsPrimaryButtonEnabled = plan.Conflicts.Count == 0;
+            replace.Click += (_, _) => confirm.IsPrimaryButtonEnabled = replace.IsChecked == true;
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            await App.Workspace.RunTaskAsync("升级整合包", source.Name, async (_, ct) => await service.ApplyAsync(plan, replace.IsChecked == true, ct));
+            App.MainWindow.Navigate("tasks");
+        }
+        catch (Exception error) { await Ui.ExplainAsync("整合包升级失败", error.Message); }
+    }
+    private async void ImportMod(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "退出后再导入模组。"); return; }
+        var path = new TextBox { Header = "本地模组 JAR 的绝对路径" };
+        var dialog = Ui.Dialog("导入本地模组", Ui.Stack(path, Ui.Text("OptiFine 仅支持 Forge 实例。导入前请核对其官方说明中的 Forge 兼容版本。", 12)), "已核对版本，导入");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        await App.Workspace.RunTaskAsync("导入模组", source.Name, async (_, ct) => await new LocalContentService(App.Workspace.Core).ImportAsync(source, path.Text.Trim(), ct));
+    }
+    private async void OpenDetails(object sender, RoutedEventArgs args) => await ShowDetailsAsync();
+    internal async Task ShowDetailsAsync()
+    {
+        if (InstanceList.SelectedItem is not InstanceModel { Source: GameInstance source } instance) return;
+        var directory = App.Workspace.Core.Instances.GameDirectory(source);
+        var tabs = new TabView { IsAddTabButtonVisible = false, Width = 540, Height = 380 };
+        StackPanel Files(string folder, bool toggles)
+        {
+            var stack = Ui.Stack();
+            var path = Path.Combine(directory, folder);
+            var files = Directory.Exists(path) ? Directory.EnumerateFileSystemEntries(path).ToArray() : [];
+            foreach (var file in files.Take(500))
+            {
+                if (toggles && (file.EndsWith(".jar") || file.EndsWith(".jar.disabled")))
+                {
+                    var toggle = new CheckBox { Content = Path.GetFileName(file), IsChecked = !file.EndsWith(".disabled"), IsEnabled = !App.Workspace.IsRunning(instance) };
+                    var current = file;
+                    var errorLabel = Ui.Text("", 12);
+                    toggle.Click += (_, _) =>
+                    {
+                        try
+                        {
+                            var next = toggle.IsChecked == true ? current[..^".disabled".Length] : current + ".disabled";
+                            File.Move(current, next, overwrite: false); current = next;
+                        }
+                        catch (Exception error) { errorLabel.Text = error.Message; }
+                    };
+                    stack.Children.Add(toggle);
+                    var local = new LocalContentService(App.Workspace.Core);
+                    var mod = local.List(source).FirstOrDefault(m => m.Path == file);
+                    if (mod is not null)
+                    {
+                        var locked = new CheckBox { Content = "锁定此模组版本", IsChecked = mod.Locked };
+                        locked.Click += (_, _) => { try { local.SetLocked(source, mod, locked.IsChecked == true); } catch (Exception error) { errorLabel.Text = error.Message; } };
+                        stack.Children.Add(locked);
+                    }
+                    stack.Children.Add(errorLabel);
+                }
+                else stack.Children.Add(Ui.Text(Path.GetFileName(file)));
+            }
+            if (files.Length == 0) stack.Children.Add(Ui.Text("这里还没有内容。"));
+            var open = new Button { Content = "打开目录" };
+            open.Click += (_, _) => { Directory.CreateDirectory(path); Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); };
+            stack.Children.Add(open); return stack;
+        }
+        var java = new TextBox { Header = "Java 路径（留空自动选择）", Text = source.JavaPath ?? "" };
+        var memory = new NumberBox { Header = "内存 GB（0 为使用全局设置）", Minimum = 0, Maximum = 32, Value = (source.Memory ?? 0) / 1024d };
+        var group = new TextBox { Header = "分组", Text = source.Group, MaxLength = 32 };
+        var launch = source.Launch ?? new LaunchOptions();
+        var jvm = new TextBox { Header = "附加 JVM 参数（每行一项）", AcceptsReturn = true, Text = string.Join('\n', launch.JvmArguments), MaxHeight = 100 };
+        var gameArguments = new TextBox { Header = "附加游戏参数（每行一项）", AcceptsReturn = true, Text = string.Join('\n', launch.GameArguments), MaxHeight = 100 };
+        var custom = new CheckBox { Content = "自定义游戏分辨率", IsChecked = launch.CustomResolution };
+        var width = new NumberBox { Header = "宽度", Value = launch.Width, Minimum = 320, Maximum = 16384 };
+        var height = new NumberBox { Header = "高度", Value = launch.Height, Minimum = 240, Maximum = 16384 };
+        var fullscreen = new CheckBox { Content = "全屏启动", IsChecked = launch.Fullscreen };
+        var settings = Ui.Stack(java, memory, group, jvm, gameArguments, custom, width, height, fullscreen);
+        var worlds = Ui.Stack();
+        foreach (var world in await Task.Run(() => GameData.Worlds(directory)))
+            worlds.Children.Add(Ui.Text(world.Error is null ? $"{world.Name}\n{world.Version} · {world.Mode}\n最近游玩：{world.LastPlayed?.ToLocalTime():yyyy-MM-dd HH:mm}\n游玩时长：{world.PlayTime?.TotalHours:F1} 小时" : world.Name + "：" + world.Error, 13));
+        if (worlds.Children.Count == 0) worlds.Children.Add(Ui.Text("没有找到存档。"));
+        var screenshots = Ui.Stack();
+        var screenshotDirectory = Path.Combine(directory, "screenshots");
+        if (Directory.Exists(screenshotDirectory))
+            foreach (var file in Storage.Files(screenshotDirectory).Where(p => p.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).OrderByDescending(File.GetLastWriteTimeUtc).Take(100))
+            {
+                screenshots.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(file)), MaxHeight = 220, HorizontalAlignment = HorizontalAlignment.Left });
+                screenshots.Children.Add(Ui.Text(Path.GetFileName(file), 12));
+            }
+        if (screenshots.Children.Count == 0) screenshots.Children.Add(Ui.Text("还没有截图。"));
+        foreach (var entry in new (string Title, UIElement Content)[] { ("模组", Files("mods", true)), ("存档", worlds), ("资源包", Files("resourcepacks", false)), ("截图", screenshots), ("启动设置", settings) })
+            tabs.TabItems.Add(new TabViewItem { Header = entry.Title, IsClosable = false, Content = new ScrollViewer { Content = entry.Content, Padding = new Thickness(16) } });
+        var dialog = Ui.Dialog(instance.Name, tabs, "保存实例设置");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        try
+        {
+            if (App.Workspace.IsRunning(instance)) throw new InvalidOperationException("游戏运行时不能修改启动设置。");
+            if (!double.IsFinite(memory.Value) || memory.Value < 0 || memory.Value > 32) throw new ArgumentException("内存必须为 0–32 GB。");
+            source.JavaPath = string.IsNullOrWhiteSpace(java.Text) ? null : java.Text.Trim(); source.Memory = memory.Value > 0 ? (uint)(memory.Value * 1024) : null; source.Group = group.Text.Trim();
+            source.Launch = new LaunchOptions { JvmArguments = jvm.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), GameArguments = gameArguments.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), CustomResolution = custom.IsChecked == true, Width = double.IsFinite(width.Value) ? (int)width.Value : 0, Height = double.IsFinite(height.Value) ? (int)height.Value : 0, Fullscreen = fullscreen.IsChecked == true };
+            source.Launch.Validate();
+            App.Workspace.Core.Instances.Save(source); App.Workspace.Reload(); Refresh();
+        }
+        catch (Exception error) { await Ui.ExplainAsync("保存失败", error.Message); }
+    }
+}

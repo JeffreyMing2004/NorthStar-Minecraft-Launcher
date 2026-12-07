@@ -24,14 +24,14 @@ if ($PoolOnly) {
     foreach ($taskFile in @('Dockerfile', 'docker-compose.yml', '.dockerignore', 'openresty-location.conf', 'README.md', 'configure-apt.sh', 'docker-daemon.tencent.example.json', 'mirrors.md')) {
         Copy-Item -LiteralPath (Join-Path $taskTemplate $taskFile) -Destination $taskPackage
     }
-    foreach ($taskFile in @('Cargo.toml', 'Cargo.lock', 'build.rs', 'LICENSE')) {
+    foreach ($taskFile in @('LICENSE')) {
         Copy-Item -LiteralPath (Join-Path $taskRoot $taskFile) -Destination (Join-Path $taskPackage 'source')
     }
-    foreach ($taskFolder in @('src', 'assets')) {
-        Copy-Item -LiteralPath (Join-Path $taskRoot $taskFolder) -Destination (Join-Path $taskPackage 'source') -Recurse
+    foreach ($taskProject in @('NorthStar.Core', 'NorthStar.Relay')) {
+        $taskDestination = Join-Path $taskPackage "source/$taskProject"
+        New-Item -ItemType Directory -Path $taskDestination -Force | Out-Null
+        Get-ChildItem -LiteralPath (Join-Path $taskRoot "ui/$taskProject") -File | Where-Object { $_.Extension -in @('.cs', '.csproj') } | Copy-Item -Destination $taskDestination
     }
-    New-Item -ItemType Directory -Path (Join-Path $taskPackage 'source/.cargo') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $taskRoot '.cargo/config.toml') -Destination (Join-Path $taskPackage 'source/.cargo/config.toml')
     if ($IncludePrivateCatalog) {
         Copy-Item -LiteralPath $taskCatalog -Destination (Join-Path $taskPackage 'relay-data/frpc-nodes.json')
     } else {

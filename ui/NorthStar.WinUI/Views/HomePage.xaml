@@ -1,0 +1,56 @@
+<Page x:Class="NorthStar.WinUI.Views.HomePage"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:models="using:NorthStar.WinUI.Models" xmlns:controls="using:NorthStar.WinUI.Controls">
+ <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+  <StackPanel Spacing="22">
+   <Grid x:Name="HomeGrid" ColumnSpacing="20" RowSpacing="20" SizeChanged="HomeSizeChanged">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition x:Name="PlayerColumn" Width="290" /></Grid.ColumnDefinitions>
+    <Border Style="{StaticResource CardStyle}" Padding="0">
+     <StackPanel>
+      <Grid Height="224">
+       <Border CornerRadius="16,16,0,0"><Border.Background><ImageBrush ImageSource="ms-appx:///Assets/Landscape.svg" Stretch="UniformToFill" /></Border.Background></Border>
+       <StackPanel Margin="28,32,24,24" Spacing="10" VerticalAlignment="Center">
+        <TextBlock Text="每个世界，都值得出发" FontSize="30" FontWeight="SemiBold" Foreground="#F0F6E8" TextWrapping="Wrap" MaxWidth="400" HorizontalAlignment="Left" />
+        <TextBlock Text="建造、探索，或者只是看看日落。" Foreground="#C6DCCB" FontSize="14" />
+        <StackPanel Orientation="Horizontal" Spacing="7" Margin="0,10,0,0"><FontIcon Glyph="&#xE734;" FontSize="12" Foreground="#B1EDC7" /><TextBlock Text="NORTHSTAR  /  你的下一段冒险" FontSize="10" CharacterSpacing="90" Foreground="#B1EDC7" /></StackPanel>
+       </StackPanel>
+      </Grid>
+      <StackPanel Padding="26,24" Spacing="18">
+       <Grid><TextBlock Text="游戏实例" FontSize="16" FontWeight="SemiBold" /><HyperlinkButton Content="管理实例 →" HorizontalAlignment="Right" Click="ManageInstances" Padding="0" /></Grid>
+       <ComboBox x:Name="InstancePicker" ItemsSource="{x:Bind Workspace.Instances}" SelectedItem="{x:Bind Workspace.SelectedInstance, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="选择游戏实例">
+        <ComboBox.ItemTemplate><DataTemplate x:DataType="models:InstanceModel"><StackPanel Spacing="3" Padding="4"><TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" /><TextBlock Text="{x:Bind Description}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></StackPanel></DataTemplate></ComboBox.ItemTemplate>
+       </ComboBox>
+       <StackPanel Orientation="Horizontal" Spacing="22"><TextBlock Text="Java  自动匹配" Style="{StaticResource MutedTextStyle}" /><TextBlock Text="内存  自动分配" Style="{StaticResource MutedTextStyle}" /><TextBlock Text="独立游戏目录" Style="{StaticResource MutedTextStyle}" /></StackPanel>
+       <Button Style="{StaticResource BrandButtonStyle}" HorizontalAlignment="Stretch" Click="LaunchPreview" AutomationProperties.Name="启动游戏">
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center"><FontIcon Glyph="&#xE768;" FontSize="16" /><TextBlock Text="启动游戏" FontSize="16" FontWeight="SemiBold" /></StackPanel>
+       </Button>
+      </StackPanel>
+     </StackPanel>
+    </Border>
+    <Border x:Name="PlayerCard" Grid.Column="1" Style="{StaticResource CardStyle}">
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+      <Grid><TextBlock Text="本次冒险的你" FontSize="14" FontWeight="SemiBold" /><FontIcon Glyph="&#xE77B;" FontSize="15" Foreground="{ThemeResource BrandBrush}" HorizontalAlignment="Right" /></Grid>
+      <Grid Grid.Row="1" MinHeight="250" Margin="0,12">
+       <Ellipse Width="200" Height="200" Fill="{ThemeResource SubtleBrandBrush}" Opacity="0.5" />
+       <controls:PlayerPreview Height="250" Width="210" />
+      </Grid>
+      <StackPanel Grid.Row="2" Spacing="8"><TextBlock Text="{x:Bind Workspace.SelectedAccount.Name, Mode=OneWay}" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center" /><TextBlock Text="{x:Bind Workspace.SelectedAccount.Kind, Mode=OneWay}" Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Center" /><Button Content="切换账号" HorizontalAlignment="Stretch" Click="SwitchAccount" Margin="0,8,0,0" /></StackPanel>
+     </Grid>
+    </Border>
+   </Grid>
+   <Grid><TextBlock Text="继续你的旅程" Style="{StaticResource SectionTitleStyle}" /><TextBlock Text="本地实例" Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" /></Grid>
+   <ItemsControl ItemsSource="{x:Bind Workspace.Instances}">
+    <ItemsControl.ItemTemplate><DataTemplate x:DataType="models:InstanceModel">
+     <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,0,0,8" Padding="16,14" Click="SelectRecent" Tag="{x:Bind}">
+      <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="40" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="24" /></Grid.ColumnDefinitions>
+       <Border Background="{ThemeResource SubtleBrandBrush}" CornerRadius="10" Width="40" Height="40"><FontIcon Glyph="{x:Bind Glyph}" Foreground="{ThemeResource BrandBrush}" FontSize="19" /></Border>
+       <StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" /><TextBlock Text="{x:Bind Description}" Style="{StaticResource MutedTextStyle}" /></StackPanel>
+       <TextBlock Grid.Column="2" Text="{x:Bind LastPlayed}" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" /><FontIcon Grid.Column="3" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" />
+      </Grid>
+     </Button>
+    </DataTemplate></ItemsControl.ItemTemplate>
+   </ItemsControl>
+  </StackPanel>
+ </ScrollViewer>
+</Page>

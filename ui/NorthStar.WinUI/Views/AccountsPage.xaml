@@ -1,0 +1,20 @@
+<Page x:Class="NorthStar.WinUI.Views.AccountsPage"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:models="using:NorthStar.WinUI.Models" xmlns:controls="using:NorthStar.WinUI.Controls">
+ <ScrollViewer>
+  <StackPanel Spacing="22">
+   <Grid><TextBlock Text="我的账号" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" /><Button Content="＋ 添加账号" Style="{StaticResource BrandButtonStyle}" HorizontalAlignment="Right" Click="AddAccount" /></Grid>
+   <Border Style="{StaticResource CardStyle}" Padding="12">
+    <ListView x:Name="AccountList" ItemsSource="{x:Bind Workspace.Accounts}" SelectedItem="{x:Bind Workspace.SelectedAccount, Mode=TwoWay}" SelectionChanged="AccountChanged" HorizontalContentAlignment="Stretch" SelectionMode="Single">
+     <ListView.ItemTemplate><DataTemplate x:DataType="models:AccountModel"><Grid Padding="12,16" ColumnSpacing="18"><Grid.ColumnDefinitions><ColumnDefinition Width="48" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <PersonPicture DisplayName="{x:Bind Name}" Width="48" Height="48" /><StackPanel Grid.Column="1" Spacing="5"><TextBlock Text="{x:Bind Name}" FontSize="17" FontWeight="SemiBold" /><TextBlock Text="{x:Bind Detail}" Style="{StaticResource MutedTextStyle}" /></StackPanel><TextBlock Grid.Column="2" Text="{x:Bind Kind}" VerticalAlignment="Center" Foreground="{ThemeResource BrandBrush}" />
+     </Grid></DataTemplate></ListView.ItemTemplate>
+    </ListView>
+   </Border>
+   <Border Style="{StaticResource CardStyle}"><Grid ColumnSpacing="28"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /></Grid.ColumnDefinitions>
+    <StackPanel Spacing="16" VerticalAlignment="Center"><TextBlock x:Name="SelectedName" FontSize="25" FontWeight="SemiBold" /><TextBlock x:Name="SelectedDescription" Style="{StaticResource MutedTextStyle}" /><TextBlock Text="皮肤与披风" Style="{StaticResource SectionTitleStyle}" Margin="0,8,0,0" /><TextBlock Text="在一个地方管理你的游戏形象。登录正版账号后可上传皮肤和选择已拥有的披风。" Style="{StaticResource MutedTextStyle}" MaxWidth="520" HorizontalAlignment="Left" /><Button Content="管理皮肤与披风" Click="ManageSkin" HorizontalAlignment="Left" /><Button Content="移除账号" Click="RemoveAccount" HorizontalAlignment="Left" /></StackPanel>
+    <controls:PlayerPreview Grid.Column="1" Height="235" Width="150" />
+   </Grid></Border>
+   <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="账号凭据" Message="登录凭据保存在 Windows 凭据管理器，离线身份不使用登录令牌。" />
+  </StackPanel>
+ </ScrollViewer>
+</Page>

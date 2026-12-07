@@ -1,0 +1,33 @@
+<Page x:Class="NorthStar.WinUI.Views.DownloadsPage"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:models="using:NorthStar.WinUI.Models">
+ <Grid RowSpacing="18">
+  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+  <SelectorBar x:Name="Categories" SelectionChanged="CategoryChanged"><SelectorBarItem Text="Minecraft" IsSelected="True" /><SelectorBarItem Text="模组" /><SelectorBarItem Text="整合包" /><SelectorBarItem Text="资源包" /><SelectorBarItem Text="光影" /></SelectorBar>
+  <Grid Grid.Row="1" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="170" /></Grid.ColumnDefinitions>
+   <AutoSuggestBox x:Name="Search" PlaceholderText="搜索游戏版本" QueryIcon="Find" TextChanged="SearchChanged" AutomationProperties.Name="搜索下载内容" />
+   <ComboBox x:Name="Source" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="内容来源"><ComboBoxItem Content="Modrinth" /><ComboBoxItem Content="CurseForge · 未启用" IsEnabled="False" /></ComboBox>
+  </Grid>
+  <ScrollViewer Grid.Row="2">
+   <StackPanel Spacing="16">
+    <Border x:Name="VersionHint" Style="{StaticResource CardStyle}" Background="{ThemeResource SubtleBrandBrush}" Padding="20">
+     <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="32" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><FontIcon Glyph="&#xE896;" FontSize="24" Foreground="{ThemeResource BrandBrush}" /><StackPanel Grid.Column="1" Spacing="5"><TextBlock Text="从原版开始，也可以有更多可能" FontSize="17" FontWeight="SemiBold" /><TextBlock Text="选择游戏版本后，可继续配置 Forge、Fabric、NeoForge 或 Quilt。" Style="{StaticResource MutedTextStyle}" /></StackPanel></Grid>
+    </Border>
+    <ListView x:Name="VersionsList" SelectionMode="None" IsItemClickEnabled="False" HorizontalContentAlignment="Stretch">
+     <ListView.ItemTemplate><DataTemplate x:DataType="models:GameVersionModel"><Grid Padding="10,18" ColumnSpacing="20"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <Border Background="{ThemeResource SubtleBrandBrush}" CornerRadius="10" Width="42" Height="42"><FontIcon Glyph="&#xE80F;" FontSize="20" Foreground="{ThemeResource BrandBrush}" /></Border>
+      <StackPanel Grid.Column="1" Spacing="5"><StackPanel Orientation="Horizontal" Spacing="12"><TextBlock Text="{x:Bind Version}" FontSize="18" FontWeight="SemiBold" /><TextBlock Text="{x:Bind Kind}" FontSize="12" Foreground="{ThemeResource BrandBrush}" VerticalAlignment="Center" /></StackPanel><TextBlock Text="{x:Bind ReleaseDate}" Style="{StaticResource MutedTextStyle}" /></StackPanel>
+      <Button Grid.Column="2" Content="选择版本" Tag="{x:Bind}" Click="ChooseVersion" VerticalAlignment="Center" />
+     </Grid></DataTemplate></ListView.ItemTemplate>
+    </ListView>
+    <ItemsControl x:Name="ContentList" Visibility="Collapsed">
+     <ItemsControl.ItemTemplate><DataTemplate x:DataType="models:ContentModel"><Border Style="{StaticResource CardStyle}" Margin="0,0,0,12" Padding="22"><Grid ColumnSpacing="20"><Grid.ColumnDefinitions><ColumnDefinition Width="48" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <Border Background="{ThemeResource SubtleBrandBrush}" CornerRadius="12" Width="48" Height="48"><FontIcon Glyph="{x:Bind Glyph}" FontSize="23" Foreground="{ThemeResource BrandBrush}" /></Border>
+      <StackPanel Grid.Column="1" Spacing="6"><TextBlock Text="{x:Bind Name}" FontSize="18" FontWeight="SemiBold" /><TextBlock Text="{x:Bind Description}" Style="{StaticResource MutedTextStyle}" /><TextBlock Text="{x:Bind Category}" FontSize="11" Foreground="{ThemeResource BrandBrush}" /></StackPanel>
+      <Button Grid.Column="2" Content="查看详情" Click="ContentDetails" Tag="{x:Bind}" VerticalAlignment="Center" />
+     </Grid></Border></DataTemplate></ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock x:Name="EmptyLabel" Text="没有匹配的内容。" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,36" />
+   </StackPanel>
+  </ScrollViewer>
+ </Grid>
+</Page>

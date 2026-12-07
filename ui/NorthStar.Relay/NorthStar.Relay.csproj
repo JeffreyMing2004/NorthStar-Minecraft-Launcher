@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors><AssemblyName>nscl-relay</AssemblyName></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../NorthStar.Core/NorthStar.Core.csproj" /></ItemGroup>
+</Project>

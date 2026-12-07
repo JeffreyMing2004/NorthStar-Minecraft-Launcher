@@ -8,3 +8,10 @@
 /.workbuddy/
 
 /NSCL/
+
+# WinUI / Visual Studio build output
+/ui/**/bin/
+/ui/**/obj/
+.vs/
+*.csproj.user
+/legacy/rust/target/

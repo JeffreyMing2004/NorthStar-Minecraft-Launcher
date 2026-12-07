@@ -1,0 +1,8 @@
+<Solution>
+  <Configurations><Platform Name="x64" /></Configurations>
+  <Project Path="NorthStar.Core/NorthStar.Core.csproj" />
+  <Project Path="NorthStar.Core.Tests/NorthStar.Core.Tests.csproj" />
+  <Project Path="NorthStar.Cli/NorthStar.Cli.csproj" />
+  <Project Path="NorthStar.Relay/NorthStar.Relay.csproj" />
+  <Project Path="NorthStar.WinUI/NorthStar.WinUI.csproj" />
+</Solution>

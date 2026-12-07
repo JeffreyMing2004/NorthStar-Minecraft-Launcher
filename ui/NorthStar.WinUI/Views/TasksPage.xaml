@@ -1,0 +1,15 @@
+<Page x:Class="NorthStar.WinUI.Views.TasksPage"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:models="using:NorthStar.WinUI.Models">
+ <Grid RowSpacing="20"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+  <Grid><TextBlock x:Name="TaskCount" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right"><Button Content="暂停下载" Click="PauseDownloads" /><Button Content="去下载页" Click="OpenDownloads" /></StackPanel></Grid>
+  <Grid Grid.Row="1">
+   <ListView x:Name="TaskList" ItemsSource="{x:Bind Workspace.Tasks}" SelectionMode="None" HorizontalContentAlignment="Stretch">
+    <ListView.ItemTemplate><DataTemplate x:DataType="models:DownloadTaskModel"><Border Style="{StaticResource CardStyle}" Margin="0,0,0,12"><StackPanel Spacing="14">
+     <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Spacing="5"><TextBlock Text="{x:Bind Name}" FontSize="17" FontWeight="SemiBold" /><TextBlock Text="{x:Bind Detail}" Style="{StaticResource MutedTextStyle}" /></StackPanel><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><Button Content="取消" Tag="{x:Bind}" Click="PauseTask" /><Button Content="重试安装" Tag="{x:Bind}" Click="RetryTask" /></StackPanel><Button Grid.Column="2" Content="移除" Tag="{x:Bind}" Click="RemoveTask" /></Grid>
+     <ProgressBar Value="{x:Bind Progress, Mode=OneWay}" Maximum="100" AutomationProperties.Name="任务进度" /><TextBlock Text="{x:Bind Status, Mode=OneWay}" Style="{StaticResource MutedTextStyle}" />
+    </StackPanel></Border></DataTemplate></ListView.ItemTemplate>
+   </ListView>
+   <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="15"><FontIcon Glyph="&#xE896;" FontSize="42" Foreground="{ThemeResource BrandBrush}" /><TextBlock Text="这里还很安静" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" /><TextBlock Text="选择游戏版本后，下载和校验进度会显示在这里。" Style="{StaticResource MutedTextStyle}" /><Button Content="浏览 Minecraft 版本" Click="OpenDownloads" HorizontalAlignment="Center" Style="{StaticResource BrandButtonStyle}" /></StackPanel>
+  </Grid>
+ </Grid>
+</Page>

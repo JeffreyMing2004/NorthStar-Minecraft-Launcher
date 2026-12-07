@@ -1,0 +1,70 @@
+# WinUI 3 / C# 迁移
+
+当前默认工程为 .NET 10：
+
+- `ui/NorthStar.Core`：游戏安装、SHA 校验下载、Java、启动、认证、实例、内容、皮肤和联机客户端。
+- `ui/NorthStar.WinUI`：Windows 原生界面，直接引用 C# 核心，不执行 Rust CLI 或加载 Rust DLL。
+- `ui/NorthStar.Cli`：C# 命令行工具 `nscl-cli`。
+- `ui/NorthStar.Relay`：ASP.NET Core 中继，兼容现有 frpc 房间 HTTP 协议。
+- `ui/NorthStar.Core.Tests`：无第三方测试框架依赖的离线回归与真实 Java 进程测试。
+- `legacy/rust`：迁移前源码参考，不参与默认构建。
+
+## 构建、运行和验证
+
+使用 Windows x64、.NET SDK 10.0.404，以及 Windows App SDK 的开发依赖。Visual Studio 可打开根目录 `NorthStar.slnx`。
+
+```powershell
+dotnet build NorthStar.slnx -p:Platform=x64
+./scripts/Run-WinUI.ps1
+./scripts/Test-Core.ps1
+./scripts/Test-Relay.ps1
+./scripts/Run-WinUI.ps1 -VerifyUI
+dotnet run --project ui/NorthStar.Cli -- --help
+./scripts/Package-WinUI.ps1
+```
+
+Java 启动回归需要本机 Java 17 JDK。核心测试不使用真实账号或公网安装源。
+UI 回归使用独立的 `target/winui-test-data/<随机ID>`，截图和报告在 `target/winui-verification`。
+打包脚本输出完整的 .NET、Windows App Runtime 和应用文件，不能仅复制一个 EXE。
+
+## 当前接入
+
+- 真实 Minecraft 版本清单、官方/镜像回退、并发下载、哈希和大小校验、损坏文件修复。
+- 原版、Fabric、Quilt 安装。Forge/NeoForge 使用下载并校验的官方安装器执行客户端安装，再校验版本文件。
+- Java 检测、按版本选择、缺失时从 Adoptium 下载带 SHA-256 的 Windows x64 JRE。
+- 现代/传统启动参数、版本继承、Windows 原生库、游戏日志、进程结束与脱敏诊断 ZIP。
+- Microsoft 设备码登录、Xbox/Minecraft 授权链和续期；Yggdrasil 登录与续期、authlib-injector；离线 UUID。
+- Windows 凭据管理器保存续期/外置认证凭据。账号 JSON 不保存令牌或密码。
+- 实例持久化、已有游戏目录扫描、固定、搜索、隔离目录、Java/内存覆盖。
+- 内容备份、恢复前自动快照、克隆、移入回收目录；不将账号或缓存纳入备份。整合包升级提供变更预览、本地修改冲突确认和升级前备份，恢复时同时回退游戏版本。
+- Modrinth 搜索、兼容内容与必要依赖安装、`.mrpack` 导入导出；本地模组识别、启停、锁定与更新。
+- 皮肤解码、传统纹理规范化、软件 3D 渲染与拖动旋转；Microsoft 皮肤上传及披风选择。
+- frpc 校验下载、节点测速、申请房间、心跳、关闭和加入时的本地 TCP 转发；局域网广播发现及游戏/加载器/模组环境比较。
+- 安装任务持久化、暂停与继续、取消、HTTP Range 续传、失败重试。重启后未完成任务显示为中断，由用户重试。
+- 语义版本更新检查、校验完整 WinUI 分发 ZIP 后下载；当前采用退出后解压新目录的更新方式。
+
+## 数据兼容
+
+新数据默认位于 `%LOCALAPPDATA%/NorthStar/Launcher`，游戏默认在其 `games/` 子目录。
+可以在设置中指定已有 `.minecraft`，读取原 `instances/*/nscl-instance.json` 与 `versions/*/*.json`。
+旧实例的内存单位仍为 MiB，未知元数据字段保留。
+
+设置页的「导入旧版配置」读取 `nscl-settings.json` 和 `nscl-accounts.json`，先备份新配置，再迁入目录及身份资料。
+不移动游戏文件；Microsoft 和外置认证身份需要重新登录，旧凭据不自动复制到新凭据命名空间。
+
+## 验证边界与剩余兼容工作
+
+当前是迁移测试版，不能将编译成功视为所有旧功能逐项等价：
+
+- Microsoft 和第三方认证使用真实用户登录、授权、皮肤上传与披风变更，尚未执行真人账号端到端验证。
+- Forge/NeoForge 官方安装器的所有历史分支、处理器行为、加载器版本组合还需逐版本测试。
+- 旧版 HTTP 长轮询字节中继、成员管理命令和私有开房码协议尚未移入；新中继提供当前公开 frpc 房间协议。
+- CurseForge 来源继续处于未启用状态；完整无障碍组合矩阵仍需持续回归。
+- 下载采用完整文件校验和 HTTP Range 续传，不使用旧 Rust 的多连接分块实现。
+- 旧版单 EXE 自替换不适用于 WinUI 的多文件分发，未沿用该机制。
+- 中继已完成本地 HTTP 集成验证；Docker 镜像构建和公网 frpc 实际隧道需要部署环境继续验证。
+
+因此 Rust 源码暂保留在 `legacy/rust`，便于后续核对这些兼容分支；新应用运行不依赖该目录。
+## 本次验证记录
+
+C# 核心回归、真实 Java 进程参数与日志脱敏回归、WinUI 应用内检查、中继 28 个独占隧道名额集成测试已执行。另从 Mojang 官方源完整安装并校验 Minecraft 1.21.4（4,127 个文件），并完成 Fabric 和 Forge 1.21.4 的真实安装；Forge 后续校验 4,162 项文件。C# 核心目前通过 29 项回归，WinUI 通过 32 项检查。

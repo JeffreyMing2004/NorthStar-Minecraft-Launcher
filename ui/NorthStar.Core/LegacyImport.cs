@@ -1,0 +1,48 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace NorthStar.Core;
+
+public static class LegacyImport
+{
+    public static void Import(LauncherWorkspace workspace, string directory)
+    {
+        var settingsPath = Path.Combine(Path.GetFullPath(directory), "nscl-settings.json");
+        if (!File.Exists(settingsPath) && Directory.Exists(Path.Combine(directory, "NSCL"))) { directory = Path.Combine(directory, "NSCL"); settingsPath = Path.Combine(directory, "nscl-settings.json"); }
+        if (!File.Exists(settingsPath)) throw new FileNotFoundException("未找到旧版 nscl-settings.json。");
+        var legacy = JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
+        var backup = Path.Combine(workspace.DataDirectory, "migration-backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(backup);
+        foreach (var name in new[] { "settings.json", "accounts.json" }) if (File.Exists(Path.Combine(workspace.DataDirectory, name))) File.Copy(Path.Combine(workspace.DataDirectory, name), Path.Combine(backup, name));
+        var settings = workspace.Settings;
+        if (legacy["game_directory"]?.GetValue<string>() is { Length: > 0 } game)
+        {
+            if (!Path.IsPathFullyQualified(game)) throw new InvalidDataException("旧版游戏目录不是绝对路径，请先手动设置。");
+            settings.GameDirectory = game;
+        }
+        settings.JavaPath = legacy["java_path"]?.GetValue<string>() ?? settings.JavaPath;
+        settings.AutoJava = legacy["auto_java"]?.GetValue<bool>() ?? true;
+        settings.AutoMemory = legacy["auto_memory"]?.GetValue<bool>() ?? true;
+        settings.MemoryGiB = Math.Clamp((legacy["memory"]?.GetValue<uint>() ?? 4096) / 1024d, 1, 32);
+        settings.DownloadThreads = Math.Clamp(legacy["source"]?["parallel_downloads"]?.GetValue<int>() ?? 8, 1, 16);
+        settings.SourceIndex = legacy["source"]?["kind"]?.GetValue<string>() switch { "Official" => 1, "Custom" => 2, _ => 0 };
+        settings.CustomSource = legacy["source"]?["custom_base"]?.GetValue<string>() ?? "";
+        settings.MicrosoftClientId = legacy["microsoft_client_id"]?.GetValue<string>() ?? settings.MicrosoftClientId;
+        settings.SelectedInstance = legacy["selected_instance"]?.GetValue<string>();
+        var accountsPath = Path.Combine(directory, "nscl-accounts.json");
+        if (File.Exists(accountsPath))
+        {
+            var accounts = JsonNode.Parse(File.ReadAllText(accountsPath))!.AsObject();
+            foreach (var item in accounts["accounts"]?.AsArray() ?? [])
+            {
+                var kind = item!["kind"]?.GetValue<string>() ?? "microsoft";
+                var account = new PlayerAccount { Id = item["id"]!.GetValue<string>(), Name = item["name"]!.GetValue<string>(), Kind = kind, ClientId = item["client_id"]?.GetValue<string>() ?? "", Xuid = item["xuid"]?.GetValue<string>() ?? "", ProfileId = item["external"]?["profile"]?.GetValue<string>(), Server = item["external"]?["root"]?.GetValue<string>(), Login = item["external"]?["login"]?.GetValue<string>() };
+                Storage.Id(account.Id);
+                if (kind == "offline" && account.Id != Storage.OfflineUuid(account.Name)) throw new InvalidDataException("旧离线账号 UUID 与玩家名不匹配。");
+                if (!workspace.Accounts.Any(a => a.Id == account.Id)) workspace.Accounts.Add(account);
+            }
+            settings.SelectedAccount = accounts["selected"]?.GetValue<string>();
+        }
+        workspace.Save();
+    }
+}

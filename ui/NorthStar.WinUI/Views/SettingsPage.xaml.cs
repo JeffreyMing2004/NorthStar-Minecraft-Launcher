@@ -1,0 +1,62 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace NorthStar.WinUI.Views;
+
+public sealed partial class SettingsPage : Page
+{
+    private bool _loading = true;
+    public SettingsPage()
+    {
+        InitializeComponent();
+        var settings = App.Workspace.Settings;
+        ThemePicker.SelectedIndex = settings.Theme switch { "Dark" => 0, "Light" => 1, _ => 2 };
+        ReducedMotion.IsOn = settings.ReducedMotion;
+        AutoJava.IsOn = settings.AutoJava; AutoMemory.IsOn = settings.AutoMemory;
+        JavaPath.Text = settings.JavaPath; JavaPath.IsEnabled = !settings.AutoJava;
+        MemorySlider.Value = Math.Clamp(settings.MemoryGiB, 1, 32); MemorySlider.IsEnabled = !settings.AutoMemory;
+        GameDirectory.Text = settings.GameDirectory;
+        DownloadSource.SelectedIndex = Math.Clamp(settings.SourceIndex, 0, 2);
+        CustomSource.Text = settings.CustomSource;
+        ThreadsSlider.Value = Math.Clamp(settings.DownloadThreads, 1, 16);
+        AutomaticBackup.IsOn = settings.AutomaticBackup;
+        _loading = false;
+    }
+    private void ThemeChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_loading && ThemePicker.SelectedItem is ComboBoxItem { Tag: string theme })
+        {
+            App.Workspace.Settings.Theme = theme;
+            App.MainWindow.ApplyTheme(theme);
+        }
+    }
+    private void AutoJavaChanged(object sender, RoutedEventArgs args) { if (JavaPath is not null) JavaPath.IsEnabled = !AutoJava.IsOn; }
+    private void AutoMemoryChanged(object sender, RoutedEventArgs args) { if (MemorySlider is not null) MemorySlider.IsEnabled = !AutoMemory.IsOn; }
+    private async void SaveSettings(object sender, RoutedEventArgs args)
+    {
+        var settings = App.Workspace.Settings;
+        settings.Theme = (ThemePicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "Default";
+        settings.AutoJava = AutoJava.IsOn; settings.JavaPath = JavaPath.Text.Trim();
+        settings.AutoMemory = AutoMemory.IsOn; settings.MemoryGiB = MemorySlider.Value;
+        if (!Path.IsPathFullyQualified(GameDirectory.Text.Trim())) { await Ui.ExplainAsync("目录无效", "请填写游戏目录的绝对路径。"); return; }
+        if (App.Workspace.Tasks.Any(t => t.IsRunning)) { await Ui.ExplainAsync("请等待任务结束", "任务运行时不能更改游戏目录或下载配置。"); return; }
+        if (DownloadSource.SelectedIndex == 2)
+        {
+            try { NorthStar.Core.Downloader.WebUri(CustomSource.Text.Trim()); }
+            catch (Exception error) { await Ui.ExplainAsync("镜像地址无效", error.Message); return; }
+        }
+        settings.GameDirectory = GameDirectory.Text.Trim(); settings.SourceIndex = DownloadSource.SelectedIndex; settings.CustomSource = CustomSource.Text.Trim();
+        settings.DownloadThreads = ThreadsSlider.Value; settings.ReducedMotion = ReducedMotion.IsOn;
+        settings.AutomaticBackup = AutomaticBackup.IsOn;
+        try { App.Workspace.SaveSettings(); SaveNotice.IsOpen = true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { await Ui.ExplainAsync("无法保存设置", error.Message); }
+    }
+    private async void ImportLegacy(object sender, RoutedEventArgs args)
+    {
+        var path = new TextBox { Header = "包含 nscl-settings.json 的旧版数据目录" };
+        var dialog = Ui.Dialog("导入旧版配置", Ui.Stack(path, Ui.Text("导入游戏目录和账号资料，现有新配置先备份。Microsoft 和外置账号请重新登录，旧系统凭据不做自动复制。", 12)), "导入");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        try { NorthStar.Core.LegacyImport.Import(App.Workspace.Core, path.Text.Trim()); App.Workspace.Reload(); App.MainWindow.Navigate("home"); }
+        catch (Exception error) { await Ui.ExplainAsync("导入失败", error.Message); }
+    }
+}

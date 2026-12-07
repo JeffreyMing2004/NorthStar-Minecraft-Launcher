@@ -1,34 +1,13 @@
-# Dev-Env.ps1 - activate the local Rust build environment for this repo.
-# Usage:  . .\scripts\Dev-Env.ps1        (dot-source, keeps env in current shell)
-#         powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Dev-Env.ps1   (one-shot check)
-#
-# Why this exists: CARGO_HOME / RUSTUP_HOME already point to E:\DevData,
-# but the toolchain bin directory is not always present in PATH for shells
-# and IDEs launched before the PATH was updated.
-
+# Dot-source this file to prepare the WinUI/.NET development shell.
 $ErrorActionPreference = 'Stop'
-
-$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { 'E:\DevData\.cargo' }
-$rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { 'E:\DevData\.rustup' }
-$cargoBin = Join-Path $cargoHome 'bin'
-
-if (-not (Test-Path (Join-Path $cargoBin 'cargo.exe'))) {
-    Write-Error "cargo.exe not found under $cargoBin"
-}
-if (-not (Test-Path $rustupHome)) {
-    Write-Error "RUSTUP_HOME not found: $rustupHome"
-}
-
-$env:CARGO_HOME = $cargoHome
-$env:RUSTUP_HOME = $rustupHome
-
-$parts = $env:Path -split ';' | Where-Object { $_ }
-if ($parts -notcontains $cargoBin) {
-    $env:Path = ($cargoBin + ';' + ($parts -join ';'))
-}
-
-Write-Host "CARGO_HOME  = $env:CARGO_HOME"
-Write-Host "RUSTUP_HOME = $env:RUSTUP_HOME"
-& (Join-Path $cargoBin 'cargo.exe') --version
-& (Join-Path $cargoBin 'rustc.exe') --version
-Write-Host "Ready. Try: cargo build --locked --bins"
+if (-not $env:PROCESSOR_ARCHITECTURE) { $env:PROCESSOR_ARCHITECTURE = 'AMD64' }
+if (-not $env:OS) { $env:OS = 'Windows_NT' }
+Get-Command dotnet -ErrorAction Stop | Out-Null
+Push-Location ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')))
+try {
+    dotnet --version
+    if ($LASTEXITCODE) { throw 'Install the .NET SDK specified by global.json.' }
+    Write-Host 'Ready. Build: dotnet build NorthStar.slnx -p:Platform=x64'
+    Write-Host 'Run UI: ./scripts/Run-WinUI.ps1'
+    Write-Host 'Test core: ./scripts/Test-Core.ps1'
+} finally { Pop-Location }

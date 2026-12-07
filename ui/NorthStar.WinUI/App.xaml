@@ -1,0 +1,60 @@
+<Application x:Class="NorthStar.WinUI.App"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Application.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries><XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" /></ResourceDictionary.MergedDictionaries>
+   <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+     <SolidColorBrush x:Key="ShellBrush" Color="#171D1A" />
+     <SolidColorBrush x:Key="SurfaceBrush" Color="#202624" />
+     <SolidColorBrush x:Key="RaisedBrush" Color="#29312D" />
+     <SolidColorBrush x:Key="OutlineBrush" Color="#39443E" />
+     <SolidColorBrush x:Key="BrandBrush" Color="#B1EDC7" />
+     <SolidColorBrush x:Key="BrandForegroundBrush" Color="#142D20" />
+     <SolidColorBrush x:Key="SubtleBrandBrush" Color="#293F32" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Light">
+     <SolidColorBrush x:Key="ShellBrush" Color="#F1F4F0" />
+     <SolidColorBrush x:Key="SurfaceBrush" Color="#FCFDFC" />
+     <SolidColorBrush x:Key="RaisedBrush" Color="#EFF3EF" />
+     <SolidColorBrush x:Key="OutlineBrush" Color="#DCE4DD" />
+     <SolidColorBrush x:Key="BrandBrush" Color="#286B45" />
+     <SolidColorBrush x:Key="BrandForegroundBrush" Color="White" />
+     <SolidColorBrush x:Key="SubtleBrandBrush" Color="#E0EFE3" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="HighContrast">
+     <SolidColorBrush x:Key="ShellBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <SolidColorBrush x:Key="SurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <SolidColorBrush x:Key="RaisedBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <SolidColorBrush x:Key="OutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+     <SolidColorBrush x:Key="BrandBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+     <SolidColorBrush x:Key="BrandForegroundBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+     <SolidColorBrush x:Key="SubtleBrandBrush" Color="{ThemeResource SystemColorWindowColor}" />
+    </ResourceDictionary>
+   </ResourceDictionary.ThemeDictionaries>
+   <Style x:Key="CardStyle" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource SurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource OutlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="24" />
+   </Style>
+   <Style x:Key="BrandButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+    <Setter Property="Background" Value="{ThemeResource BrandBrush}" />
+    <Setter Property="Foreground" Value="{ThemeResource BrandForegroundBrush}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="20,11" />
+   </Style>
+   <Style x:Key="MutedTextStyle" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+   </Style>
+   <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="18" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+   </Style>
+  </ResourceDictionary>
+ </Application.Resources>
+</Application>

@@ -3,7 +3,8 @@
   <h1>NorthStar Minecraft Launcher</h1>
   <p>Minecraft Java Edition 桌面启动器</p>
   <p>
-    <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-native-CE6F3F?style=flat-square&amp;logo=rust" alt="使用 Rust 构建" /></a>
+    <img src="https://img.shields.io/badge/UI-WinUI%203-0078D4?style=flat-square" alt="WinUI 3 界面" />
+    <img src="https://img.shields.io/badge/Core-.NET%2010-512BD4?style=flat-square" alt=".NET 10 游戏核心" />
     <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-7DA9D8?style=flat-square" alt="Windows 10 / 11" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-78BFA0?style=flat-square" alt="GPL-3.0-only" /></a>
   </p>
@@ -18,7 +19,7 @@
 
 ---
 
-NorthStar Minecraft Launcher（NSCL）是使用 Rust 构建的 Minecraft Java Edition 启动器，面向 Windows 10 / 11 x86_64，提供游戏安装、账号管理、独立实例、模组与整合包管理及联机功能。
+NorthStar Minecraft Launcher（NSCL）是面向 Windows 10 / 11 x86_64 的 Minecraft Java Edition 启动器，使用 WinUI 3 与 .NET 10。当前主线为 C# 核心、原生界面、CLI 与 ASP.NET Core 联机中继；构建和运行无需 Rust。迁移前源码位于 `legacy/rust`，仅作回归对照。下述旧版截图、公开测试包及部分功能介绍是历史资料；当前能力与验证边界见 [WinUI 迁移说明](docs/winui-migration.md)。
 
 ## 功能特性
 
@@ -78,7 +79,7 @@ NorthStar Minecraft Launcher（NSCL）是使用 Rust 构建的 Minecraft Java Ed
 
 ## 参考与致谢
 
-感谢 [HMCL](https://github.com/HMCL-dev/HMCL)、[PCL](https://github.com/Meloong-Git/PCL) 和 [Axolotl Launcher](https://github.com/Axolotl-Launcher/Axolotl) 提供的设计参考，以及 [eframe / egui](https://github.com/emilk/egui)、[Modrinth](https://modrinth.com/)、[BMCLAPI](https://bmclapi2.bangbang93.com/) 等项目与服务。
+感谢 [HMCL](https://github.com/HMCL-dev/HMCL)、[PCL](https://github.com/Meloong-Git/PCL) 和 [Axolotl Launcher](https://github.com/Axolotl-Launcher/Axolotl) 提供的设计参考，以及 [WinUI](https://github.com/microsoft/microsoft-ui-xaml)、[Modrinth](https://modrinth.com/)、[BMCLAPI](https://bmclapi2.bangbang93.com/) 等项目与服务。
 
 ## 反馈与参与
 
@@ -86,9 +87,11 @@ NorthStar Minecraft Launcher（NSCL）是使用 Rust 构建的 Minecraft Java Ed
 
 源代码托管于 [GitHub](https://github.com/JeffreyMing2004/NorthStar-Minecraft-Launcher) 与 [CNB](https://cnb.cool/JeffreyMing/NorthStar-Minecraft-Launcher)。
 
-普通分支提交和 Pull Request 会运行 Windows 调试 CI，检查格式、Clippy、全部自动测试并构建调试版二进制。主题和键盘回归覆盖三种主题、100% / 175% 缩放及 1× / 2× DPI。
+普通分支提交和 Pull Request 会运行 Windows .NET CI，构建解决方案，运行 C# 核心、Java 进程启动及中继集成回归。
 
-本地开发可运行 `cargo build --locked --bin nscl`。需要较小的可执行文件时，使用 `cargo build --release --locked --bin nscl`，产物位于 `target/release/nscl.exe`；优化版启用尺寸优化、Thin LTO 和符号裁剪。调试构建仍保留用于开发和排障。
+本地构建：`dotnet build NorthStar.slnx -p:Platform=x64`。核心测试：`./scripts/Test-Core.ps1`，中继测试：`./scripts/Test-Relay.ps1`。命令行入口：`dotnet run --project ui/NorthStar.Cli -- --help`。
+
+运行 `./scripts/Run-WinUI.ps1` 打开启动器；`-VerifyUI` 在隔离数据目录中执行界面回归。使用 `./scripts/Package-WinUI.ps1` 生成完整 Windows x64 分发包。当前仍为迁移测试版，请先用独立游戏目录测试。
 
 ## 许可与声明
 

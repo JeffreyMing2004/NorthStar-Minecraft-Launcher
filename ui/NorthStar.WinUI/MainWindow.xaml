@@ -1,0 +1,74 @@
+<Window x:Class="NorthStar.WinUI.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="NorthStar Minecraft Launcher · WinUI 3">
+ <Window.SystemBackdrop><MicaBackdrop /></Window.SystemBackdrop>
+ <Grid x:Name="Root" Background="{ThemeResource ShellBrush}">
+  <Grid.RowDefinitions><RowDefinition Height="48" /><RowDefinition Height="*" /><RowDefinition Height="32" /></Grid.RowDefinitions>
+  <TitleBar x:Name="AppTitleBar" Title="NorthStar" Subtitle="Minecraft Launcher">
+   <TitleBar.IconSource><ImageIconSource ImageSource="Assets/Logo.svg" /></TitleBar.IconSource>
+   <TitleBar.Content>
+    <Border Background="{ThemeResource SubtleBrandBrush}" CornerRadius="5" Padding="9,3" VerticalAlignment="Center" Margin="16,0">
+     <TextBlock Text="测试版" FontSize="11" Foreground="{ThemeResource BrandBrush}" />
+    </Border>
+   </TitleBar.Content>
+  </TitleBar>
+  <NavigationView x:Name="Navigation" Grid.Row="1" PaneDisplayMode="Auto" OpenPaneLength="212"
+    IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsPaneOpen="True"
+    IsTitleBarAutoPaddingEnabled="False" SelectionChanged="NavigationChanged"
+    ExpandedModeThresholdWidth="1100" CompactModeThresholdWidth="760" PaneTitle="探索你的世界">
+   <NavigationView.Resources>
+    <ResourceDictionary>
+     <ResourceDictionary.ThemeDictionaries>
+      <ResourceDictionary x:Key="Dark">
+       <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#293F32" />
+       <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#B1EDC7" />
+       <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#344F3D" />
+       <SolidColorBrush x:Key="NavigationViewItemForegroundSelectedPointerOver" Color="#B1EDC7" />
+      </ResourceDictionary>
+      <ResourceDictionary x:Key="Light">
+       <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#E0EFE3" />
+       <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#286B45" />
+       <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#D1E8D6" />
+       <SolidColorBrush x:Key="NavigationViewItemForegroundSelectedPointerOver" Color="#286B45" />
+      </ResourceDictionary>
+     </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+   </NavigationView.Resources>
+   <NavigationView.MenuItems>
+    <NavigationViewItem Content="开始" Tag="home" AutomationProperties.Name="开始"><NavigationViewItem.Icon><FontIcon Glyph="&#xE80F;" /></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="游戏实例" Tag="instances"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8B7;" /></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="账号" Tag="accounts"><NavigationViewItem.Icon><FontIcon Glyph="&#xE77B;" /></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="下载" Tag="downloads"><NavigationViewItem.Icon><FontIcon Glyph="&#xE896;" /></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="联机" Tag="multiplayer"><NavigationViewItem.Icon><FontIcon Glyph="&#xE902;" /></NavigationViewItem.Icon></NavigationViewItem>
+   </NavigationView.MenuItems>
+   <NavigationView.FooterMenuItems>
+    <NavigationViewItem Content="运行日志" Tag="logs"><NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;" /></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="下载任务" Tag="tasks"><NavigationViewItem.Icon><FontIcon Glyph="&#xE9F9;" /></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="设置" Tag="settings"><NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="关于 NorthStar" Tag="about"><NavigationViewItem.Icon><FontIcon Glyph="&#xE946;" /></NavigationViewItem.Icon></NavigationViewItem>
+   </NavigationView.FooterMenuItems>
+   <NavigationView.PaneFooter>
+    <Grid Margin="16,16,12,24" ColumnSpacing="10">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="32" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+     <PersonPicture Width="32" Height="32" Initials="N" />
+     <StackPanel Grid.Column="1"><TextBlock Text="{x:Bind Workspace.SelectedAccount.Name, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" /><TextBlock Text="{x:Bind Workspace.SelectedAccount.Kind, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></StackPanel>
+    </Grid>
+   </NavigationView.PaneFooter>
+   <Grid Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="16,0,0,0" Padding="30,26,30,20">
+    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+    <Grid Margin="0,0,0,22">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+     <StackPanel Spacing="5"><TextBlock x:Name="PageTitle" Text="开始" FontSize="28" FontWeight="SemiBold" /><TextBlock x:Name="PageSubtitle" Text="下一段旅程，从这里开始。" Style="{StaticResource MutedTextStyle}" /></StackPanel>
+     <Button Grid.Column="1" Content="&#xE9F9;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="打开下载任务" ToolTipService.ToolTip="下载任务" Click="OpenTasks" VerticalAlignment="Center" />
+    </Grid>
+    <Frame x:Name="ContentFrame" Grid.Row="1" />
+   </Grid>
+  </NavigationView>
+  <Grid Grid.Row="2" Padding="20,0" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+   <TextBlock Text="下载完成后，选择实例和账号即可开始游戏。" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+   <TextBlock Grid.Column="1" Text="NSCL  /  WinUI 3" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+  </Grid>
+ </Grid>
+</Window>
