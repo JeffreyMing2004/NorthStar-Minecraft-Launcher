@@ -7,9 +7,36 @@ public sealed record PlayerSkin(string Path, bool Slim);
 public sealed class SkinService(AccountService authentication, string dataDirectory)
 {
     public string LocalPath(PlayerAccount account) => Storage.Child(dataDirectory, "skins/local/" + Storage.Id(account.Id) + ".png");
+    private string LocalMetaPath(PlayerAccount account) => Storage.Child(dataDirectory, "skins/local/" + Storage.Id(account.Id) + ".json");
+    public async Task<PlayerSkin> SaveLocalAsync(PlayerAccount account, string source, bool slim, CancellationToken ct = default)
+    {
+        if (account.Kind != "offline") throw new InvalidOperationException("仅离线账号支持保存本地预览皮肤。");
+        if (!Path.IsPathFullyQualified(source)) throw new ArgumentException("皮肤路径必须为绝对路径。", nameof(source));
+        var info = new FileInfo(source);
+        if (!info.Exists) throw new FileNotFoundException("找不到皮肤文件。", source);
+        if (info.Length > 1024 * 1024) throw new InvalidDataException("皮肤不能超过 1 MiB。");
+        await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 16 * 1024, useAsync: true);
+        var bytes = new byte[(int)info.Length]; var read = 0;
+        while (read < bytes.Length) { var count = await input.ReadAsync(bytes.AsMemory(read), ct); if (count == 0) break; read += count; }
+        if (read != bytes.Length || !bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) throw new InvalidDataException("皮肤必须是 PNG 文件。");
+        var destination = LocalPath(account); Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { await File.WriteAllBytesAsync(temporary, bytes, ct); File.Move(temporary, destination, true); Storage.Write(LocalMetaPath(account), new LocalSkinMetadata(slim)); }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        return new(destination, slim);
+    }
+    public void RemoveLocal(PlayerAccount account)
+    {
+        if (account.Kind != "offline") throw new InvalidOperationException("仅离线账号支持本地预览皮肤。");
+        foreach (var path in new[] { LocalPath(account), LocalMetaPath(account) }) if (File.Exists(path)) File.Delete(path);
+    }
     public async Task<PlayerSkin?> GetAsync(PlayerAccount account, CancellationToken ct = default)
     {
-        if (File.Exists(LocalPath(account))) return new(LocalPath(account), false);
+        if (File.Exists(LocalPath(account)))
+        {
+            var localSlim = File.Exists(LocalMetaPath(account)) && Storage.Read(LocalMetaPath(account), () => new LocalSkinMetadata(false)).Slim;
+            return new(LocalPath(account), localSlim);
+        }
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(12) };
         string? url = null;
         var slim = false;
@@ -56,4 +83,5 @@ public sealed class SkinService(AccountService authentication, string dataDirect
         }
         return new(path, slim);
     }
+    private sealed record LocalSkinMetadata(bool Slim);
 }

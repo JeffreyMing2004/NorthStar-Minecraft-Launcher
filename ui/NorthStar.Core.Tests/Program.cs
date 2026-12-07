@@ -371,6 +371,18 @@ Test("skin normalization supports legacy skins and rendering rotates textured ge
     Assert(!front.SequenceEqual(side));
     await Reject<InvalidDataException>(() => Task.FromResult(SkinRenderer.Normalize(data, 64, 32, true)));
 });
+Test("offline local skin previews are persisted with model metadata and removable", async () =>
+{
+    var source = PathFor("skin.png"); File.Copy(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "assets", "steve.png"), source, true);
+    var account = new PlayerAccount { Id = Storage.OfflineUuid("Steve"), Name = "Steve", Kind = "offline" };
+    using var authentication = new AccountService(new DenyVault());
+    var skins = new SkinService(authentication, PathFor("skin-data"));
+    var saved = await skins.SaveLocalAsync(account, source, true);
+    Assert(saved.Slim && File.Exists(saved.Path));
+    Assert((await skins.GetAsync(account))?.Slim == true);
+    skins.RemoveLocal(account); Assert(!File.Exists(saved.Path));
+    await Reject<InvalidOperationException>(() => skins.SaveLocalAsync(new PlayerAccount { Id = account.Id, Kind = "microsoft" }, source, false));
+});
 Test("legacy import converts memory and retains isolated game paths", () =>
 {
     var legacy = PathFor("old-config"); Directory.CreateDirectory(legacy);
