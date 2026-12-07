@@ -58,7 +58,7 @@ UI 回归使用独立的 `target/winui-test-data/<随机ID>`，截图和报告�
 
 - Microsoft 和第三方认证使用真实用户登录、授权、皮肤上传与披风变更，尚未执行真人账号端到端验证。
 - Forge/NeoForge 官方安装器的所有历史分支、处理器行为、加载器版本组合还需逐版本测试。
-- 旧版 HTTP 长轮询字节中继、成员管理命令和私有开房码协议尚未移入；新中继提供当前公开 frpc 房间协议。
+- 已迁入旧 HTTP 字节中继、成员与房主凭证文件管理，以及 frpc 连接票据兼容接口；真实 TCP 转发覆盖二进制顺序、EOF、重复连接和凭证撤销。
 - CurseForge 来源继续处于未启用状态；完整无障碍组合矩阵仍需持续回归。
 - 下载采用完整文件校验和 HTTP Range 续传，不使用旧 Rust 的多连接分块实现。
 - 旧版单 EXE 自替换不适用于 WinUI 的多文件分发，未沿用该机制。
@@ -67,4 +67,12 @@ UI 回归使用独立的 `target/winui-test-data/<随机ID>`，截图和报告�
 因此 Rust 源码暂保留在 `legacy/rust`，便于后续核对这些兼容分支；新应用运行不依赖该目录。
 ## 本次验证记录
 
-C# 核心回归、真实 Java 进程参数与日志脱敏回归、WinUI 应用内检查、中继 28 个独占隧道名额集成测试已执行。另从 Mojang 官方源完整安装并校验 Minecraft 1.21.4（4,127 个文件），并完成 Fabric 和 Forge 1.21.4 的真实安装；Forge 后续校验 4,162 项文件。C# 核心目前通过 29 项回归，WinUI 通过 32 项检查。
+C# 核心回归、真实 Java 进程参数与日志脱敏回归、WinUI 应用内检查、中继 28 个独占隧道名额集成测试已执行。另从 Mojang 官方源完整安装并校验 Minecraft 1.21.4（4,127 个文件），并完成 Fabric 和 Forge 1.21.4 的真实安装；Forge 后续校验 4,162 项文件。C# 核心目前通过 33 项回归，WinUI 通过 32 项检查。
+
+## HTTP 中继兼容入口
+
+联机页选择「连接自建 HTTP 中继」，填写自建 HTTPS 服务地址、管理员发放的账号凭证，以及创建端口或旧房间码。凭证仅保留在连接期间，不写入设置或日志。
+
+管理工具使用 dotnet run --project ui/NorthStar.Relay -- init <凭证JSON> 创建文件，dd-offline <凭证JSON> <玩家名> 或 dd-microsoft <凭证JSON> <UUID> <玩家名> 登记身份；emove 撤销成员，issue-host / emove-host 管理旧房主凭证文件。服务每次请求重读凭证，撤销不需要重启。
+
+旧命令 serve <凭证JSON> [127.0.0.1:17630] [节点JSON] 与 serve-frpc <节点JSON> [127.0.0.1:17630] 均受支持，也可使用 --access、--catalog 和 --urls。HTTP 监听应位于本机回环接口，由 HTTPS 反向代理公开。

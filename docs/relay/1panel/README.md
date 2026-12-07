@@ -12,4 +12,4 @@
 
 本地回归运行 `./scripts/Test-Relay.ps1`，验证服务就绪、28 个独占租约、上限、公开字段、越权关闭、心跳和释放。Docker 镜像与公网隧道仍需在部署环境验证。
 
-旧版 HTTP 长轮询中继、成员管理和连接票据接口的参考实现在 `legacy/rust`，不属于这个新的 ASP.NET Core 入口。
+ASP.NET Core 入口也兼容旧版 HTTP 长轮询中继、成员管理文件与连接票据。使用 `--access /data/members.json` 启用旧协议，可与 `--catalog` 同时使用。成员管理命令、WinUI 连接入口与验证范围见 [迁移说明](../../winui-migration.md)。

@@ -175,7 +175,14 @@ public sealed class MultiplayerService(Downloader downloader) : IDisposable
     public void Dispose() => http.Dispose();
 }
 
-public sealed class RoomSession(string code, string address, string nodeName, Process? process, TcpListener? listener, string? config, Func<Task> release) : IAsyncDisposable
+public interface IRoomSession : IAsyncDisposable
+{
+    string Code { get; }
+    string Address { get; }
+    string NodeName { get; }
+    string Status { get; }
+}
+public sealed class RoomSession(string code, string address, string nodeName, Process? process, TcpListener? listener, string? config, Func<Task> release) : IRoomSession
 {
     public string Code { get; } = code;
     public string Address { get; } = address;

@@ -6,6 +6,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using NorthStar.Core;
 
+if (args.Length == 3 && args[0] == "--relay-integration") return await RelayIntegration.RunAsync(args[1], args[2]);
+
 var root = Path.Combine(Path.GetTempPath(), "northstar-core-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 var tests = new List<(string Name, Func<Task> Run)>();
@@ -183,6 +185,10 @@ Test("workspace persists accounts and selected identities without access tokens"
     return Task.CompletedTask;
 });
 
+Test("legacy relay replays frames until acknowledged and enforces role permissions", RelayProtocolTests.ReplayAsync);
+Test("legacy relay bounds frame queues, connection counts and long polling", RelayProtocolTests.LimitsAsync);
+Test("legacy relay wakes pollers and closes revoked members' rooms and streams", RelayProtocolTests.WakeAndRevokeAsync);
+Test("frpc tickets match Rust HMAC payload and reject expiry or challenge changes", RelayProtocolTests.TicketsAsync);
 Test("world metadata parser reads big-endian gzip NBT and reports corrupt worlds", () =>
 {
     var game = PathFor("world-metadata"); var directory = Path.Combine(game, "saves", "world"); Directory.CreateDirectory(directory);
