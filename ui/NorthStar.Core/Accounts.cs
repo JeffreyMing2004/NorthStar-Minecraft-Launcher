@@ -21,7 +21,10 @@ public sealed class PlayerAccount
 }
 public sealed record DeviceAuthorization(string Code, Uri VerificationUri, DateTimeOffset Expires);
 public sealed record AccountCredential(string RefreshToken = "", string AccessToken = "", string ClientToken = "", string ClientId = "");
-public sealed record AccountSession(PlayerAccount Account, string Token, DateTimeOffset Expires);
+public sealed record AccountSession(PlayerAccount Account, string Token, DateTimeOffset Expires)
+{
+    public bool IsPersistent { get; init; } = true;
+}
 
 public interface ICredentialVault
 {
@@ -118,6 +121,23 @@ public sealed class AccountService : IDisposable
         return RequestAsync(request, stage, ct);
     }
     private static string String(JsonNode node, string key) => node[key]?.GetValue<string>() is { Length: > 0 } value ? value : throw new InvalidDataException("认证响应缺少 " + key);
+    private AccountSession Remember(AccountSession session, AccountCredential credential)
+    {
+        try { vault.Write(session.Account.Id, credential); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { session = session with { IsPersistent = false }; }
+        sessions[session.Account.Id] = session;
+        return session;
+    }
+    public async Task<AccountSession> LoginMicrosoftBrowserAsync(string clientId, Action<Uri> show, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default, string? redirectUri = null)
+    {
+        using var authorization = new MicrosoftBrowserAuthorization(redirectUri);
+        show(authorization.AuthorizationUri(clientId));
+        var code = await authorization.ReceiveCodeAsync(ct);
+        var token = await RequestAsync(new(HttpMethod.Post, MicrosoftRoot + "/token") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["client_id"] = clientId, ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = authorization.RedirectUri.AbsoluteUri, ["code_verifier"] = authorization.CodeVerifier, ["scope"] = Scope }) }, "Microsoft 授权码交换", ct);
+        var refresh = String(token, "refresh_token");
+        var session = await ExchangeMicrosoftAsync(clientId, String(token, "access_token"), progress, ct);
+        return Remember(session, new(refresh, ClientId: clientId));
+    }
     public async Task<AccountSession> LoginMicrosoftDeviceAsync(string clientId, Action<DeviceAuthorization> show, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default)
     {
         if (!Guid.TryParse(clientId, out _)) throw new ArgumentException("Microsoft Client ID 必须为 GUID。");
@@ -137,9 +157,7 @@ public sealed class AccountService : IDisposable
             if (error == "slow_down") { interval = Math.Min(interval + 5, 120); continue; }
             if (!response.IsSuccessStatusCode || error is not null) throw new InvalidOperationException("Microsoft 授权被拒绝或已过期。");
             var session = await ExchangeMicrosoftAsync(clientId, String(token, "access_token"), progress, ct);
-            vault.Write(session.Account.Id, new(String(token, "refresh_token"), ClientId: clientId));
-            sessions[session.Account.Id] = session;
-            return session;
+            return Remember(session, new(String(token, "refresh_token"), ClientId: clientId));
         }
         throw new TimeoutException("Microsoft 授权码已过期，请重试。");
     }
@@ -187,10 +205,8 @@ public sealed class AccountService : IDisposable
             if (response["selectedProfile"]?["id"]?.GetValue<string>() != profileId || String(response, "clientToken") != client) throw new InvalidDataException("外置认证角色绑定失败。");
         }
         var token = String(response, "accessToken");
-        vault.Write(account.Id, new(AccessToken: token, ClientToken: String(response, "clientToken")));
         var session = new AccountSession(account, token, DateTimeOffset.UtcNow.AddMinutes(5));
-        sessions[account.Id] = session;
-        return session;
+        return Remember(session, new(AccessToken: token, ClientToken: String(response, "clientToken")));
     }
     public async Task<LaunchIdentity> IdentityAsync(PlayerAccount account, CancellationToken ct = default)
     {
@@ -201,19 +217,18 @@ public sealed class AccountService : IDisposable
         if (account.Kind == "microsoft")
         {
             var token = await RequestAsync(new(HttpMethod.Post, MicrosoftRoot + "/token") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["client_id"] = account.ClientId, ["grant_type"] = "refresh_token", ["refresh_token"] = credential.RefreshToken, ["scope"] = Scope }) }, "Microsoft 续期", ct);
-            vault.Write(account.Id, credential with { RefreshToken = token["refresh_token"]?.GetValue<string>() ?? credential.RefreshToken });
             var session = await ExchangeMicrosoftAsync(account.ClientId, String(token, "access_token"), null, ct);
             if (session.Account.Id != account.Id) throw new InvalidOperationException("续期后的身份与所选账号不一致。");
-            sessions[account.Id] = session;
+            session = Remember(session, credential with { RefreshToken = token["refresh_token"]?.GetValue<string>() ?? credential.RefreshToken });
             return Identity(session);
         }
         if (account.Kind != "external" || account.Server is null) throw new InvalidDataException("账号类型无效。");
         var refresh = await PostAsync(Downloader.WebUri(account.Server).AbsoluteUri.TrimEnd('/') + "/authserver/refresh", new { accessToken = credential.AccessToken, clientToken = credential.ClientToken, selectedProfile = new { id = account.ProfileId, name = account.Name }, requestUser = true }, "外置认证续期", ct);
         if (refresh["selectedProfile"]?["id"]?.GetValue<string>() != account.ProfileId || String(refresh, "clientToken") != credential.ClientToken) throw new InvalidOperationException("认证站返回了不同的游戏角色。");
         var renewed = String(refresh, "accessToken");
-        vault.Write(account.Id, credential with { AccessToken = renewed });
-        sessions[account.Id] = new(account, renewed, DateTimeOffset.UtcNow.AddMinutes(5));
-        return Identity(sessions[account.Id]);
+        var externalSession = new AccountSession(account, renewed, DateTimeOffset.UtcNow.AddMinutes(5));
+        externalSession = Remember(externalSession, credential with { AccessToken = renewed });
+        return Identity(externalSession);
     }
     private static LaunchIdentity Identity(AccountSession session) => new(session.Account.Name, session.Account.ProfileId ?? session.Account.Id, session.Token, session.Account.Kind == "external" ? "mojang" : "msa", session.Account.Xuid, session.Account.ClientId);
     public void Remove(PlayerAccount account)

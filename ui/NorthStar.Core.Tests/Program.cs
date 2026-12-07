@@ -20,6 +20,7 @@ async Task Reject<T>(Func<Task> action) where T : Exception
 }
 string Sha(byte[] bytes) => Convert.ToHexStringLower(SHA1.HashData(bytes));
 string PathFor(string value) => Path.Combine(root, value);
+HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
 Test("path traversal and Windows reserved names cannot escape the root", async () =>
 {
@@ -175,6 +176,41 @@ Test("external authorization validates client identity before storing tokens", a
     await Reject<InvalidDataException>(() => service.LoginExternalAsync("https://fixture.invalid/", "user", "password"));
     Assert(vault.Writes == 0);
 });
+Test("Microsoft browser callbacks enforce loopback, path, state and duplicate parameters", async () =>
+{
+    using var authorization = new MicrosoftBrowserAuthorization("http://127.0.0.1:29112/oauth/callback");
+    var uri = authorization.AuthorizationUri("0c342b6c-38ee-414d-8f83-8df917817e2b");
+    Assert(uri.Query.Contains("code_challenge_method=S256", StringComparison.Ordinal) && uri.Query.Contains("code_challenge=", StringComparison.Ordinal));
+    await Reject<InvalidDataException>(() => Task.FromResult(authorization.ParseCallback(new Uri("http://127.0.0.1:29112/wrong?code=x&state=" + Uri.EscapeDataString(authorization.State)))));
+    await Reject<InvalidDataException>(() => Task.FromResult(authorization.ParseCallback(new Uri("http://127.0.0.1:29112/oauth/callback?code=x&state=bad"))));
+    await Reject<InvalidDataException>(() => Task.FromResult(authorization.ParseCallback(new Uri("http://127.0.0.1:29112/oauth/callback?code=x&code=y&state=" + Uri.EscapeDataString(authorization.State)))));
+    var receive = authorization.ReceiveCodeAsync();
+    using var client = new System.Net.Sockets.TcpClient(); await client.ConnectAsync("127.0.0.1", 29112);
+    await using var stream = client.GetStream();
+    var target = "/oauth/callback?code=browser-code&state=" + Uri.EscapeDataString(authorization.State);
+    var request = Encoding.ASCII.GetBytes($"GET {target} HTTP/1.1\r\nHost: 127.0.0.1:29112\r\nConnection: close\r\n\r\n");
+    await stream.WriteAsync(request); var code = await receive;
+    Assert(code == "browser-code");
+});
+Test("Microsoft renewal detects identity changes and vault failures never leak tokens", async () =>
+{
+    var account = new PlayerAccount { Id = "0123456789abcdef0123456789abcdef", Name = "Selected", Kind = "microsoft", ClientId = "0c342b6c-38ee-414d-8f83-8df917817e2b" };
+    var vault = new MemoryVault(); vault.Write(account.Id, new("refresh-secret"));
+    using var mismatch = new AccountService(vault, new RequestHandler(request =>
+    {
+        var uri = request.RequestUri!;
+        if (uri.Host == "login.microsoftonline.com") return JsonResponse("{\"access_token\":\"access-secret\",\"refresh_token\":\"refresh-secret-2\"}");
+        if (uri.Host == "user.auth.xboxlive.com") return JsonResponse("{\"Token\":\"xbox\",\"DisplayClaims\":{\"xui\":[{\"uhs\":\"u\"}]}}");
+        if (uri.Host == "xsts.auth.xboxlive.com") return JsonResponse("{\"Token\":\"xsts\",\"DisplayClaims\":{\"xui\":[{\"uhs\":\"u\",\"xid\":\"x\"}]}}");
+        if (uri.AbsolutePath == "/launcher/login") return JsonResponse("{\"access_token\":\"minecraft\",\"expires_in\":3600}");
+        if (uri.AbsolutePath == "/entitlements/license") return JsonResponse("{\"items\":[{\"name\":\"game_minecraft\"}]}");
+        if (uri.AbsolutePath == "/minecraft/profile") return JsonResponse("{\"id\":\"fedcba9876543210fedcba9876543210\",\"name\":\"Other\"}");
+        throw new Exception("Unexpected renewal endpoint " + uri);
+    }));
+    await Reject<InvalidOperationException>(() => mismatch.IdentityAsync(account));
+    var failing = new AccountService(new FailingVault(), new RequestHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("secret-token") }));
+    await Reject<InvalidOperationException>(async () => await failing.LoginMicrosoftDeviceAsync("0c342b6c-38ee-414d-8f83-8df917817e2b", _ => { }));
+});
 Test("workspace persists accounts and selected identities without access tokens", () =>
 {
     var path = PathFor("workspace");
@@ -312,6 +348,9 @@ Test("Microsoft device login verifies Java entitlement and keeps refresh tokens 
     Assert(vault.Read(session.Account.Id).RefreshToken == "private-refresh-token");
     var serialized = JsonSerializer.Serialize(session.Account); Assert(!serialized.Contains("private-"));
     var identity = await authentication.IdentityAsync(session.Account); Assert(identity.UserType == "msa" && identity.Xuid == "67890");
+    using var sessionOnly = new AccountService(new FailingVault(), handler);
+    var transient = await sessionOnly.LoginMicrosoftDeviceAsync("0c342b6c-38ee-414d-8f83-8df917817e2b", _ => { });
+    Assert(!transient.IsPersistent);
 });
 Test("semantic versions compare numeric prereleases and stable releases", () =>
 {
@@ -407,6 +446,12 @@ sealed class MemoryVault : ICredentialVault
     public void Write(string id, AccountCredential credential) { values[id] = credential; Writes++; }
     public AccountCredential Read(string id) => values[id];
     public void Remove(string id) => values.Remove(id);
+}
+sealed class FailingVault : ICredentialVault
+{
+    public void Write(string id, AccountCredential credential) => throw new IOException("credential vault unavailable");
+    public AccountCredential Read(string id) => throw new IOException("credential vault unavailable");
+    public void Remove(string id) => throw new IOException("credential vault unavailable");
 }
 sealed class RequestHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
 {

@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using NorthStar.Core;
 using NorthStar.WinUI.Models;
 using NorthStar.WinUI.Services;
+using System.Diagnostics;
 
 namespace NorthStar.WinUI.Views;
 
@@ -55,17 +56,17 @@ public sealed partial class AccountsPage : Page
             {
                 Workspace.Settings.MicrosoftClientId = client.Text.Trim(); Workspace.Core.Save();
                 using var cancellation = new CancellationTokenSource();
-                var code = new TextBox { IsReadOnly = true, Header = "设备授权码", Text = "正在获取授权码…" };
-                var link = new HyperlinkButton { Content = "打开 Microsoft 授权页面", Visibility = Visibility.Collapsed };
-                var login = Ui.Dialog("登录 Microsoft", Ui.Stack(Ui.Text("在浏览器中输入设备码并完成授权，此窗口会自动关闭。"), code, link));
+                var status = new TextBox { IsReadOnly = true, Header = "登录状态", Text = "正在打开 Microsoft 登录页面…" };
+                var login = Ui.Dialog("登录 Microsoft", Ui.Stack(Ui.Text("请在浏览器中完成 Microsoft 登录。授权回调只监听本机地址，完成后此窗口会自动关闭。"), status));
                 login.PrimaryButtonText = ""; login.CloseButtonText = "取消";
                 login.CloseButtonClick += (_, _) => cancellation.Cancel();
                 var showing = login.ShowAsync();
                 try
                 {
-                    var session = await Workspace.Core.Authentication.LoginMicrosoftDeviceAsync(client.Text.Trim(), authorization =>
+                    var session = await Workspace.Core.Authentication.LoginMicrosoftBrowserAsync(client.Text.Trim(), authorization =>
                     {
-                        code.Text = authorization.Code; link.NavigateUri = authorization.VerificationUri; link.Visibility = Visibility.Visible;
+                        status.Text = "已打开 Microsoft 登录页面，等待授权回调…";
+                        Process.Start(new ProcessStartInfo(authorization.AbsoluteUri) { UseShellExecute = true });
                     }, ct: cancellation.Token);
                     Workspace.AddAccount(session.Account);
                 }
