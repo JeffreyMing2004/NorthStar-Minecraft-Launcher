@@ -1,8 +1,8 @@
-# NorthStar Minecraft Launcher（已归档）
+# NorthStar Minecraft Launcher
 
-本仓库是 NorthStar Minecraft Launcher 的旧版 Rust 实现，项目已迁移至 WinUI3，此 fork 仅作归档保留，不再维护或更新。
+本仓库是 NorthStar Minecraft Launcher 的主仓库，持续维护。旧版 Rust 实现已迁移至 WinUI3 框架，历史 Rust 源码保留在归档仓库 `NorthStar-Minecraft-Launcher-RUST`；迁移后的 WinUI3 框架代码会继续提交到本仓库。
 
-旧版本的源码、构建配置与资源物料均已移除；CNB 同步与贡献者名单更新流水线、贡献者名单及其生成脚本予以保留。
+本仓库的旧版 Rust 源码、构建配置与资源物料已清理；CNB 同步与贡献者名单更新流水线、贡献者名单及其生成脚本均保留。
 
 如需反馈问题，请通过本仓库的 Issue 提交，并使用保留的问题反馈模板。
 
