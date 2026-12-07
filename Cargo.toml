@@ -61,3 +61,10 @@ opt-level = 3
 
 [profile.dev.package.sha2]
 opt-level = 3
+
+# Optimize distributed executables for size while keeping development builds fast.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
