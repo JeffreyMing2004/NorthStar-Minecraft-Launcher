@@ -78,6 +78,32 @@ internal static class UiVerification
             var decodedCape = await Controls.PlayerPreview.DecodeCapeAsync(capePath, default);
             Check("scaled cape PNG decodes into 64x32 preview atlas", decodedCape.Bgra.Length == 64 * 32 * 4 && decodedCape.Bgra[2] == 230);
             window.Navigate("accounts"); await Task.Delay(150);
+            var accountsPage = (AccountsPage)window.PageFrame.Content;
+            var addAccountTask = accountsPage.ShowAddAccountAsync();
+            var addAccountDialog = await WaitForDialogAsync(addAccountTask);
+            var accountInputs = ((StackPanel)addAccountDialog.Content).Children;
+            var accountType = accountInputs.OfType<ComboBox>().First();
+            var loginMethod = accountInputs.OfType<ComboBox>().Last();
+            Check("Microsoft login methods hidden for offline accounts", loginMethod.Visibility == Visibility.Collapsed);
+            accountType.SelectedIndex = 1;
+            Check("Microsoft offers browser default and device fallback", loginMethod.Visibility == Visibility.Visible && loginMethod.SelectedIndex == 0 && loginMethod.Items.Count == 2);
+            addAccountDialog.Hide(); await addAccountTask;
+            var accountCount = App.Workspace.Accounts.Count;
+            var deviceCancelled = false;
+            var deviceTask = accountsPage.ShowDeviceLoginAsync("fixture", async (show, ct) =>
+            {
+                show(new("ABCD-EFGH", new Uri("https://www.microsoft.com/link"), DateTimeOffset.UtcNow.AddMinutes(5)));
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+                catch (OperationCanceledException) { deviceCancelled = true; throw; }
+                throw new InvalidOperationException("Unreachable");
+            });
+            var deviceDialog = await WaitForDialogAsync(deviceTask);
+            var deviceInputs = ((StackPanel)deviceDialog.Content).Children;
+            Check("device code and authorization URL are selectable read-only fields", deviceInputs.OfType<TextBox>().Count(input => input.IsReadOnly) == 2 && deviceInputs.OfType<TextBox>().Any(input => input.Text == "ABCD-EFGH") && deviceInputs.OfType<TextBox>().Any(input => input.Text == "https://www.microsoft.com/link"));
+            Check("device authorization page opens only on explicit button action", deviceInputs.OfType<Button>().Single().IsEnabled);
+            await CaptureAsync(deviceDialog, outputDirectory, "microsoft-device-login.png");
+            deviceDialog.Hide(); await deviceTask;
+            Check("closing device login cancels polling without adding an account", deviceCancelled && App.Workspace.Accounts.Count == accountCount);
             var preview = (Controls.PlayerPreview)((AccountsPage)window.PageFrame.Content).FindName("AccountPreview");
             await preview.ApplyAppearanceAsync(new(new(png, false), capePath), default);
             Check("account preview accepts combined skin and cape", preview.ActualHeight > 0);

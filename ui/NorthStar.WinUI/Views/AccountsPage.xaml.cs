@@ -22,16 +22,22 @@ public sealed partial class AccountsPage : Page
     }
     private async void AddAccount(object sender, RoutedEventArgs args)
     {
+        await ShowAddAccountAsync();
+    }
+    internal async Task ShowAddAccountAsync()
+    {
         var kind = new ComboBox { Header = "账号类型", ItemsSource = new[] { "离线账号", "Microsoft", "外置认证" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var name = new TextBox { Header = "玩家名 / 认证站登录名", MaxLength = 128 };
         var server = new TextBox { Header = "Yggdrasil API 根地址", PlaceholderText = "https://example.com/api/yggdrasil/", Visibility = Visibility.Collapsed };
         var password = new PasswordBox { Header = "密码", Visibility = Visibility.Collapsed };
         var client = new TextBox { Header = "Microsoft Client ID", Text = Workspace.Settings.MicrosoftClientId, Visibility = Visibility.Collapsed };
-        var dialog = Ui.Dialog("添加账号", Ui.Stack(kind, name, server, password, client), "添加 / 登录");
+        var method = new ComboBox { Header = "Microsoft 登录方式", ItemsSource = new[] { "浏览器登录（推荐）", "设备码登录（备用）" }, SelectedIndex = 0, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var dialog = Ui.Dialog("添加账号", Ui.Stack(kind, name, server, password, client, method), "添加 / 登录");
         void Update()
         {
             name.Visibility = kind.SelectedIndex == 1 ? Visibility.Collapsed : Visibility.Visible;
             client.Visibility = kind.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            method.Visibility = client.Visibility;
             server.Visibility = password.Visibility = kind.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
             dialog.IsPrimaryButtonEnabled = kind.SelectedIndex switch
             {
@@ -55,6 +61,13 @@ public sealed partial class AccountsPage : Page
             else
             {
                 Workspace.Settings.MicrosoftClientId = client.Text.Trim(); Workspace.Core.Save();
+                if (method.SelectedIndex == 1)
+                {
+                    await ShowDeviceLoginAsync(client.Text.Trim());
+                    AccountList.SelectedItem = Workspace.SelectedAccount;
+                    UpdateDetails();
+                    return;
+                }
                 using var cancellation = new CancellationTokenSource();
                 var status = new TextBox { IsReadOnly = true, Header = "登录状态", Text = "正在打开 Microsoft 登录页面…" };
                 var login = Ui.Dialog("登录 Microsoft", Ui.Stack(Ui.Text("请在浏览器中完成 Microsoft 登录。授权回调只监听本机地址，完成后此窗口会自动关闭。"), status));
@@ -77,6 +90,45 @@ public sealed partial class AccountsPage : Page
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { await Ui.ExplainAsync("账号操作失败", error.Message); }
+    }
+    internal async Task ShowDeviceLoginAsync(string clientId, Func<Action<DeviceAuthorization>, CancellationToken, Task<AccountSession>>? authenticate = null)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var code = new TextBox { Header = "一次性验证码", IsReadOnly = true, Text = "正在获取…", FontSize = 24 };
+        var address = new TextBox { Header = "Microsoft 授权网址", IsReadOnly = true };
+        var status = Ui.Text("正在请求设备码…", 12);
+        Uri? verificationUri = null;
+        var open = Ui.Button("打开授权网页", (_, _) =>
+        {
+            if (verificationUri is null) return;
+            try { Process.Start(new ProcessStartInfo(verificationUri.AbsoluteUri) { UseShellExecute = true }); }
+            catch (Exception) { status.Text = "无法打开浏览器，请复制上方网址手动打开。"; }
+        });
+        open.IsEnabled = false;
+        var login = Ui.Dialog("Microsoft 设备码登录", Ui.Stack(Ui.Text("在 Microsoft 授权网页输入下方验证码。仅在你主动发起的登录中使用此码，完成授权后窗口自动关闭。"), code, address, open, status));
+        login.PrimaryButtonText = "";
+        login.CloseButtonClick += (_, _) => cancellation.Cancel();
+        login.Closed += (_, _) => cancellation.Cancel();
+        var showing = login.ShowAsync();
+        try
+        {
+            void Show(DeviceAuthorization authorization)
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                code.Text = authorization.Code;
+                verificationUri = authorization.VerificationUri;
+                address.Text = verificationUri.AbsoluteUri;
+                status.Text = $"等待授权，有效期至 {authorization.Expires.ToLocalTime():HH:mm:ss}。";
+                open.IsEnabled = true;
+            }
+            var session = await (authenticate is null
+                ? Workspace.Core.Authentication.LoginMicrosoftDeviceAsync(clientId, Show, ct: cancellation.Token)
+                : authenticate(Show, cancellation.Token));
+            cancellation.Token.ThrowIfCancellationRequested();
+            Workspace.AddAccount(session.Account);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally { login.Hide(); await showing; }
     }
     private async void RemoveAccount(object sender, RoutedEventArgs args)
     {
