@@ -8,7 +8,8 @@
     <Border Style="{StaticResource CardStyle}" Padding="0">
      <StackPanel>
       <Grid Height="224">
-       <Border CornerRadius="16,16,0,0"><Border.Background><ImageBrush ImageSource="ms-appx:///Assets/Landscape.svg" Stretch="UniformToFill" /></Border.Background></Border>
+       <Border x:Name="BannerBackground" CornerRadius="16,16,0,0" />
+       <Border Background="#50000000" CornerRadius="16,16,0,0" />
        <StackPanel Margin="28,32,24,24" Spacing="10" VerticalAlignment="Center">
         <TextBlock Text="每个世界，都值得出发" FontSize="30" FontWeight="SemiBold" Foreground="#F0F6E8" TextWrapping="Wrap" MaxWidth="400" HorizontalAlignment="Left" />
         <TextBlock Text="建造、探索，或者只是看看日落。" Foreground="#C6DCCB" FontSize="14" />

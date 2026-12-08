@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
             presenter.PreferredMinimumHeight = Math.Min((int)(620 * scale), area.Height);
         }
         ApplyTheme(App.Workspace.Settings.Theme);
+        ApplyPreferences();
         Navigation.SelectedItem = Navigation.MenuItems[0];
         var shortcuts = new[] { "home", "instances", "accounts", "downloads", "multiplayer", "settings" };
         for (var index = 0; index < shortcuts.Length; index++)
@@ -72,12 +73,30 @@ public sealed partial class MainWindow : Window
     }
     public void Navigate(string route)
     {
+        if (route == "multiplayer" && Workspace.Settings.HideMultiplayer) return;
         var item = Navigation.MenuItems.Concat(Navigation.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(item => (string)item.Tag == route);
         if (item is not null) Navigation.SelectedItem = item;
     }
+    public void ApplyPreferences()
+    {
+        AppearanceUi.ApplyAccent(Workspace.Settings.Appearance);
+        foreach (var theme in new[] { "Dark", "Light" })
+        {
+            var resources = (ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme];
+            var color = AppearanceUi.Color(Workspace.Settings.Appearance.UseAccent ? Workspace.Settings.Appearance.Accent : theme == "Dark" ? "#B1EDC7" : "#286B45");
+            foreach (var key in new[] { "NavigationViewItemForegroundSelected", "NavigationViewItemForegroundSelectedPointerOver" })
+                ((Microsoft.UI.Xaml.Media.SolidColorBrush)resources[key]).Color = color;
+        }
+        var multiplayer = Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => (string)item.Tag == "multiplayer");
+        multiplayer.Visibility = Workspace.Settings.HideMultiplayer ? Visibility.Collapsed : Visibility.Visible;
+        if (Workspace.Settings.HideMultiplayer && ReferenceEquals(Navigation.SelectedItem, multiplayer)) Navigate("home");
+        if (ContentFrame.Content is HomePage home) home.ApplyBanner();
+    }
+    internal bool IsMultiplayerVisible => Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => (string)item.Tag == "multiplayer").Visibility == Visibility.Visible;
     private void NavigationChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItem is not NavigationViewItem { Tag: string route } || !Routes.TryGetValue(route, out var page)) return;
+        if (route == "multiplayer" && Workspace.Settings.HideMultiplayer) { Navigate("home"); return; }
         PageTitle.Text = page.Title;
         PageSubtitle.Text = page.Subtitle;
         ContentFrame.Navigate(page.Page, null, App.Workspace.Settings.ReducedMotion ? new Microsoft.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo() : new Microsoft.UI.Xaml.Media.Animation.EntranceNavigationTransitionInfo());

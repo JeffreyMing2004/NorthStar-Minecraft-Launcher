@@ -27,6 +27,10 @@ public sealed partial class SettingsPage : Page
         GlobalLaunch.Load(settings.Launch);
         BackupDirectory.Text = settings.BackupDirectory;
         BackupKeepCount.Value = settings.BackupPolicy.KeepCount; BackupMaxMiB.Value = settings.BackupPolicy.MaxMiB;
+        BannerStyle.SelectedIndex = settings.Appearance.BannerStyle switch { "Image" => 1, "Solid" => 2, _ => 0 };
+        BannerImage.Text = settings.Appearance.ImagePath; BannerColor.Text = settings.Appearance.Color;
+        UseAccent.IsOn = settings.Appearance.UseAccent; AccentColor.Text = settings.Appearance.Accent;
+        HideMultiplayer.IsOn = settings.HideMultiplayer;
         _loading = false;
     }
     private void ThemeChanged(object sender, SelectionChangedEventArgs args)
@@ -71,10 +75,12 @@ public sealed partial class SettingsPage : Page
     {
         var settings = App.Workspace.Settings;
         if (App.Workspace.Tasks.Any(t => t.IsRunning)) { await Ui.ExplainAsync("请等待任务结束", "任务运行时不能更改游戏目录或下载配置。"); return; }
-        LaunchOptions launch; BackupPolicy policy;
+        LaunchOptions launch; BackupPolicy policy; AppearanceSettings appearance;
         try
         {
             launch = GlobalLaunch.Read();
+            appearance = new AppearanceSettings { BannerStyle = BannerStyle.SelectedIndex switch { 1 => "Image", 2 => "Solid", _ => "Builtin" }, ImagePath = BannerImage.Text.Trim(), Color = BannerColor.Text.Trim(), Accent = AccentColor.Text.Trim(), UseAccent = UseAccent.IsOn };
+            appearance.Validate();
             if (!double.IsFinite(BackupKeepCount.Value) || !double.IsFinite(BackupMaxMiB.Value) || BackupKeepCount.Value != Math.Truncate(BackupKeepCount.Value) || BackupMaxMiB.Value != Math.Truncate(BackupMaxMiB.Value)) throw new ArgumentException("备份份数和容量必须为整数。");
             policy = new BackupPolicy { KeepCount = (int)BackupKeepCount.Value, MaxMiB = (long)BackupMaxMiB.Value }; policy.Validate();
             if (BackupDirectory.Text.Trim().Length > 0) { if (!Path.IsPathFullyQualified(BackupDirectory.Text.Trim())) throw new ArgumentException("备份目录必须为绝对路径。"); Storage.Child(BackupDirectory.Text.Trim(), "backup-path-check"); }
@@ -100,7 +106,8 @@ public sealed partial class SettingsPage : Page
         settings.LittleSkinSkins = LittleSkinSkins.IsOn;
         settings.DefaultIsolation = DefaultIsolation.SelectedIndex == 1 ? "shared" : "isolated";
         settings.Launch = launch; settings.BackupPolicy = policy; settings.BackupDirectory = BackupDirectory.Text.Trim();
-        try { App.Workspace.SaveSettings(); App.Workspace.RefreshSkin(); SaveNotice.Title = "设置已保存"; SaveNotice.Message = "设置已保存，下次安装与启动时生效。"; SaveNotice.IsOpen = true; }
+        settings.Appearance = appearance; settings.HideMultiplayer = HideMultiplayer.IsOn;
+        try { App.Workspace.SaveSettings(); App.MainWindow.ApplyPreferences(); App.Workspace.RefreshSkin(); SaveNotice.Title = "设置已保存"; SaveNotice.Message = "设置已保存，首页外观与导航已应用。"; SaveNotice.IsOpen = true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { await Ui.ExplainAsync("无法保存设置", error.Message); }
     }
     private async void ImportLegacy(object sender, RoutedEventArgs args)
@@ -108,7 +115,7 @@ public sealed partial class SettingsPage : Page
         var path = new TextBox { Header = "包含 nscl-settings.json 的旧版数据目录" };
         var dialog = Ui.Dialog("导入旧版配置", Ui.Stack(path, Ui.Text("导入游戏目录、账号资料及离线皮肤与披风缓存，保留已有本地预览。现有新配置先备份，Microsoft 和外置账号请重新登录。", 12)), "导入");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        try { App.Workspace.EnsureDirectoryCanChange(); NorthStar.Core.LegacyImport.Import(App.Workspace.Core, path.Text.Trim()); App.Workspace.Reload(); App.MainWindow.Navigate("home"); }
+        try { App.Workspace.EnsureDirectoryCanChange(); NorthStar.Core.LegacyImport.Import(App.Workspace.Core, path.Text.Trim()); App.Workspace.Reload(); App.MainWindow.ApplyTheme(App.Workspace.Settings.Theme); App.MainWindow.ApplyPreferences(); App.MainWindow.Navigate("home"); }
         catch (Exception error) { await Ui.ExplainAsync("导入失败", error.Message); }
     }
 }

@@ -27,6 +27,20 @@ public static class LegacyImport
         var importedLaunch = legacy["launch"]?.Deserialize<LaunchOptions>(Storage.Json) ?? workspace.Settings.Launch;
         var importedPolicy = legacy["backup_policy"];
         var policy = new BackupPolicy { KeepCount = importedPolicy?["keep_count"]?.GetValue<int>() ?? workspace.Settings.BackupPolicy.KeepCount, MaxMiB = importedPolicy?["max_mib"]?.GetValue<long>() ?? workspace.Settings.BackupPolicy.MaxMiB };
+        var oldAppearance = legacy["appearance"];
+        var banner = oldAppearance?["banner"];
+        string Color(string key, string fallback)
+        {
+            if (banner?[key] is not JsonArray array) return fallback;
+            if (array.Count != 3) throw new InvalidDataException("旧横幅颜色无效。");
+            return "#" + string.Concat(array.Select(value => value!.GetValue<byte>().ToString("X2")));
+        }
+        var appearance = banner is null ? workspace.Settings.Appearance : new AppearanceSettings
+        {
+            BannerStyle = banner["style"]?.GetValue<string>() ?? "Builtin", ImagePath = banner["image"]?.GetValue<string>() ?? "",
+            Color = Color("color", "#1D3A30"), Accent = Color("accent", "#B1EDC7"), UseAccent = banner["use_accent"]?.GetValue<bool>() ?? false
+        };
+        appearance.Validate();
         var backupDirectory = legacy["backup_directory"]?.GetValue<string>() ?? workspace.Settings.BackupDirectory;
         if (importedIsolation is not ("isolated" or "shared")) throw new InvalidDataException("旧默认隔离设置无效。");
         importedLaunch.Validate(); policy.Validate();
@@ -41,6 +55,10 @@ public static class LegacyImport
         var settings = workspace.Settings;
         settings.GameDirectory = importedGame;
         settings.GameDirectories = importedDirectories;
+        settings.Appearance = appearance;
+        settings.HideMultiplayer = legacy["hide_multiplayer"]?.GetValue<bool>() ?? settings.HideMultiplayer;
+        settings.Theme = oldAppearance?["theme"]?.GetValue<string>() switch { "Dark" => "Dark", "Light" => "Light", "HighContrast" => "Default", _ => settings.Theme };
+        settings.ReducedMotion = oldAppearance?["reduced_motion"]?.GetValue<bool>() ?? settings.ReducedMotion;
         settings.DefaultIsolation = importedIsolation; settings.Launch = importedLaunch; settings.BackupPolicy = policy; settings.BackupDirectory = backupDirectory;
         settings.AutomaticBackup = importedPolicy?["enabled"]?.GetValue<bool>() ?? settings.AutomaticBackup;
         settings.JavaPath = legacy["java_path"]?.GetValue<string>() ?? settings.JavaPath;

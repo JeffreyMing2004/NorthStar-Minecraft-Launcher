@@ -82,6 +82,8 @@ public static partial class Storage
 public sealed class LauncherSettings
 {
     public string Theme { get; set; } = "Dark";
+    public AppearanceSettings Appearance { get; set; } = new();
+    public bool HideMultiplayer { get; set; }
     public bool AutoJava { get; set; } = true;
     public bool AutoMemory { get; set; } = true;
     public double MemoryGiB { get; set; } = 4;

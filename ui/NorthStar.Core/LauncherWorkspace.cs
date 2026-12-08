@@ -39,6 +39,7 @@ public sealed class LauncherWorkspace : IDisposable
     }
     public static void ValidatePreferences(LauncherSettings settings)
     {
+        settings.Appearance.Validate();
         if (settings.DefaultIsolation is not ("isolated" or "shared")) throw new ArgumentException("默认隔离必须为独立或共享目录。");
         settings.Launch.Validate(); settings.BackupPolicy.Validate();
         if (!string.IsNullOrWhiteSpace(settings.BackupDirectory))
