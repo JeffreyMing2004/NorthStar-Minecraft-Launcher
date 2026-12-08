@@ -83,12 +83,13 @@ public sealed class LocalContentService(LauncherWorkspace workspace)
                 }
             }
             catch (InvalidDataException) { version = "无法读取 JAR"; }
-            mods.Add(new(path, name, version, !path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase), locks.Contains(Path.GetFileName(path).Replace(".disabled", ""))));
+            mods.Add(new(path, name, version, !path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase), locks.Contains(Path.GetFileName(path).Replace(".disabled", "")) || new ManagedContentService(workspace).IsLocked(instance, path)));
         }
         return mods;
     }
     public void SetLocked(GameInstance instance, LocalMod mod, bool locked)
     {
+        if (new ManagedContentService(workspace).SetLocked(instance, mod.Path, locked)) return;
         var list = Storage.Read(LockPath(instance), () => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         var name = Path.GetFileName(mod.Path).Replace(".disabled", "");
         if (locked) list.Add(name); else list.Remove(name); Storage.Write(LockPath(instance), list);
@@ -116,6 +117,7 @@ public sealed class LocalContentService(LauncherWorkspace workspace)
             var file = version!["files"]!.AsArray().FirstOrDefault(f => f?["primary"]?.GetValue<bool>() == true) ?? version["files"]!.AsArray().First();
             var nextHash = file!["hashes"]!["sha512"]!.GetValue<string>();
             if (nextHash.Equals(hash, StringComparison.OrdinalIgnoreCase)) continue;
+            if (new ManagedContentService(workspace).IsManaged(instance, mod.Path)) throw new InvalidOperationException("发现受管模组更新；完整受管更新事务尚未迁入，当前未更改文件。请勿使用不更新管理记录的替换流程。");
             var filename = file["filename"]!.GetValue<string>(); Storage.Child(Path.GetDirectoryName(mod.Path)!, filename);
             result.Add(new(mod, hash, version["id"]!.GetValue<string>(), file["url"]!.GetValue<string>(), filename, nextHash, file["size"]!.GetValue<long>()));
         }
@@ -127,6 +129,7 @@ public sealed class LocalContentService(LauncherWorkspace workspace)
         var staging = Storage.Child(workspace.Settings.GameDirectory, ".nscl/mod-updates/" + Guid.NewGuid().ToString("N"));
         foreach (var update in updates)
         {
+            if (new ManagedContentService(workspace).IsManaged(instance, update.Mod.Path)) throw new InvalidOperationException("受管模组须使用同步更新管理记录的更新流程。");
             if (!await Downloader.ValidAsync(update.Mod.Path, update.ExpectedHash, null, "SHA512", ct)) throw new IOException("模组文件在预览后发生变化，请重新检查更新。");
             if (List(instance).FirstOrDefault(m => m.Path == update.Mod.Path)?.Locked == true) throw new InvalidOperationException("模组已锁定，更新已停止。");
             await workspace.Downloader.FileAsync(new(update.Url, Storage.Child(staging, update.FileName), update.Hash, update.Size, "SHA512"), ct);

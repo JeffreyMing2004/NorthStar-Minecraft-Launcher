@@ -173,6 +173,46 @@ public sealed partial class InstancesPage : Page
         }
         catch (Exception error) { await Ui.ExplainAsync("检查更新失败", error.Message); }
     }
+    private async void CheckManagedContent(object sender, RoutedEventArgs args)
+    {
+        if (App.Workspace.SelectedInstance?.Source is not GameInstance source) return;
+        try
+        {
+            var root = App.Workspace.Settings.GameDirectory;
+            var report = await new ManagedContentService(App.Workspace.Core).CheckAsync(source);
+            App.Workspace.Core.RequireGameDirectory(root);
+            await Ui.ExplainAsync("受管模组兼容性", string.Join("\n", (report.Errors.Count == 0 ? new[] { "未发现受管项目记录中的依赖、目标版本或文件校验错误。" } : report.Errors).Concat(report.Warnings.Select(warning => "提示：" + warning))));
+        }
+        catch (Exception error) { await Ui.ExplainAsync("检查失败", error.Message); }
+    }
+    private async void ManageContent(object sender, RoutedEventArgs args)
+    {
+        try { await ShowManagedContentAsync(); }
+        catch (Exception error) { await Ui.ExplainAsync("管理模组失败", error.Message); }
+    }
+    internal async Task ShowManagedContentAsync()
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance) || App.Workspace.Tasks.Any(task => task.IsRunning)) { await Ui.ExplainAsync("请等待实例空闲", "退出游戏并等待当前任务结束后再管理受管模组。"); return; }
+        var root = App.Workspace.Settings.GameDirectory; var service = new ManagedContentService(App.Workspace.Core);
+        var mods = await service.ListAsync(source); App.Workspace.Core.RequireGameDirectory(root);
+        if (mods.Count == 0) { await Ui.ExplainAsync("没有受管模组", "此实例没有 .nscl-content.json 模组记录；本地 JAR 仍可在实例内容页查看。"); return; }
+        var selected = new HashSet<string>(); var panel = Ui.Stack(Ui.Text("读取原管理记录。卸载先检查依赖和文件校验，创建备份后移入实例的 .nscl/trash/mods。", 12));
+        foreach (var mod in mods)
+        {
+            var box = new CheckBox { Content = $"{mod.Name} · {mod.Version} · {(mod.Enabled ? "启用" : "禁用")} · {(mod.Locked ? "锁定" : "未锁定")} · {(mod.Intact ? "校验通过" : "缺失或已修改")}" };
+            box.Click += (_, _) => { if (box.IsChecked == true) selected.Add(mod.ProjectId); else selected.Remove(mod.ProjectId); };
+            panel.Children.Add(box);
+        }
+        var dialog = Ui.Dialog("受管模组", new ScrollViewer { Content = panel, MaxHeight = 420 }, "预览卸载");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || selected.Count == 0) return;
+        App.Workspace.Core.RequireGameDirectory(root);
+        var plan = await service.PlanRemovalAsync(source, selected);
+        var confirm = Ui.Dialog("确认卸载方案", Ui.Text(string.Join('\n', plan.Mods.Select(mod => mod.Name + " · " + mod.RelativePath))), "备份并移入回收目录");
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        await App.Workspace.RunTaskAsync("卸载受管模组", source.Name, async (_, ct) => await service.RemoveAsync(source, plan, ct));
+        Refresh();
+    }
     private async void UpgradePack(object sender, RoutedEventArgs args)
     {
         if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
@@ -235,14 +275,16 @@ public sealed partial class InstancesPage : Page
                     var toggle = new CheckBox { Content = Path.GetFileName(file), IsChecked = !file.EndsWith(".disabled"), IsEnabled = !App.Workspace.IsRunning(instance) };
                     var current = file;
                     var errorLabel = Ui.Text("", 12);
-                    toggle.Click += (_, _) =>
+                    toggle.Click += async (_, _) =>
                     {
                         try
                         {
                             var next = toggle.IsChecked == true ? current[..^".disabled".Length] : current + ".disabled";
-                            File.Move(current, next, overwrite: false); current = next;
+                            toggle.IsEnabled = false;
+                            await new ManagedContentService(App.Workspace.Core).SetEnabledAsync(source, current, toggle.IsChecked == true); current = next;
                         }
-                        catch (Exception error) { errorLabel.Text = error.Message; }
+                        catch (Exception error) { toggle.IsChecked = !current.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase); errorLabel.Text = error.Message; }
+                        finally { toggle.IsEnabled = !App.Workspace.IsRunning(instance); }
                     };
                     stack.Children.Add(toggle);
                     var local = new LocalContentService(App.Workspace.Core);
@@ -250,7 +292,7 @@ public sealed partial class InstancesPage : Page
                     if (mod is not null)
                     {
                         var locked = new CheckBox { Content = "锁定此模组版本", IsChecked = mod.Locked };
-                        locked.Click += (_, _) => { try { local.SetLocked(source, mod, locked.IsChecked == true); } catch (Exception error) { errorLabel.Text = error.Message; } };
+                        locked.Click += (_, _) => { try { local.SetLocked(source, mod with { Path = current }, locked.IsChecked == true); } catch (Exception error) { errorLabel.Text = error.Message; } };
                         stack.Children.Add(locked);
                     }
                     stack.Children.Add(errorLabel);

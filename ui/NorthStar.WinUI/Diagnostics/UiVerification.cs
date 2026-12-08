@@ -84,6 +84,28 @@ internal static class UiVerification
             await CaptureAsync(window.LayoutRoot, outputDirectory, "account-cape-preview.png");
             window.ApplyTheme("Dark"); window.Navigate("instances"); await Task.Delay(150);
             var instances = (InstancesPage)window.PageFrame.Content;
+            var managedInstance = App.Workspace.SelectedInstance!.Source!;
+            var managedGame = App.Workspace.Core.Instances.GameDirectory(managedInstance);
+            Directory.CreateDirectory(Path.Combine(managedGame, "mods"));
+            var managedBytes = new byte[] { 1, 2, 3 }; File.WriteAllBytes(Path.Combine(managedGame, "mods", "verification-managed.jar"), managedBytes);
+            Storage.Write(Path.Combine(managedGame, ".nscl-content.json"), new System.Text.Json.Nodes.JsonObject
+            {
+                ["mods"] = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["fixture-project"] = new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["version"] = new System.Text.Json.Nodes.JsonObject { ["project_id"] = "fixture-project", ["id"] = "fixture-version", ["name"] = "受管验证模组", ["version_number"] = "1.0", ["dependencies"] = new System.Text.Json.Nodes.JsonArray() },
+                        ["file"] = new System.Text.Json.Nodes.JsonObject { ["path"] = "mods/verification-managed.jar", ["size"] = 3, ["hashes"] = new System.Text.Json.Nodes.JsonObject { ["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(managedBytes)) } }
+                    }
+                },
+                ["pinned"] = new System.Text.Json.Nodes.JsonArray("fixture-project")
+            });
+            var managedTask = instances.ShowManagedContentAsync(); var managedDialog = await WaitForDialogAsync(managedTask);
+            var managedPanel = (StackPanel)((ScrollViewer)managedDialog.Content).Content;
+            Check("managed content dialog shows registry identity lock and file verification", managedPanel.Children.OfType<CheckBox>().Single().Content.ToString()!.Contains("受管验证模组") && managedPanel.Children.OfType<CheckBox>().Single().Content.ToString()!.Contains("校验通过"));
+            await CaptureAsync(managedDialog, outputDirectory, "managed-content-dialog.png");
+            managedDialog.Hide(); await managedTask;
+            Check("cancelling managed removal preserves file and registry", File.Exists(Path.Combine(managedGame, "mods", "verification-managed.jar")) && (await new ManagedContentService(App.Workspace.Core).ListAsync(managedInstance)).Count == 1);
             var query = (AutoSuggestBox)instances.FindName("Search"); query.Text = "Fabric"; await Task.Delay(500);
             Check("real instance filtering", instances.ViewModel.Filtered.Count == 1 && instances.ViewModel.Filtered[0].Loader == "Fabric");
             query.Text = "missing-instance"; await Task.Delay(500);
