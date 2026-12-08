@@ -51,6 +51,7 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
             {
                 var id = Path.GetFileName(dir);
                 if (!File.Exists(Path.Combine(dir, id + ".json")) || items.Any(i => i.VersionId == id)) continue;
+                if (File.Exists(Storage.Child(Root, "instances/external-" + id + ".deleted"))) continue;
                 items.Add(new() { Id = "external-" + id, Name = id, VersionId = id, Isolation = "version", Group = "已有游戏", Loader = DetectLoader(id, "原版") });
             }
         return items;

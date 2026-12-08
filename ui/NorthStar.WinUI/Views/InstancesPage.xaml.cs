@@ -119,6 +119,49 @@ public sealed partial class InstancesPage : Page
         await App.Workspace.RunTaskAsync("恢复 " + source.Name, Path.GetFileName(backups[picker.SelectedIndex].Path), async (_, ct) => await App.Workspace.Core.Instances.RestoreAsync(source, backups[picker.SelectedIndex].Path, ct));
     }
     private async void RestoreArchivedInstance(object sender, RoutedEventArgs args) => await ShowRestoreArchivedDialogAsync();
+    private async void DeleteInstance(object sender, RoutedEventArgs args) => await ShowDeletionDialogAsync();
+    private async void DeleteArchivedInstance(object sender, RoutedEventArgs args) => await ShowDeletionDialogAsync(archived: true);
+    internal async Task ShowDeletionDialogAsync(bool archived = false)
+    {
+        try
+        {
+            void EnsureIdle()
+            {
+                if (App.Workspace.HasRunningGames || App.Workspace.Tasks.Any(task => task.IsRunning)) throw new InvalidOperationException("请退出游戏并等待当前任务结束后再永久删除。");
+            }
+            EnsureIdle();
+            var root = App.Workspace.Settings.GameDirectory;
+            var store = App.Workspace.Core.Instances;
+            InstanceDeletionPlan plan;
+            if (archived)
+            {
+                var items = store.Archived();
+                if (items.Count == 0) { await Ui.ExplainAsync("回收目录为空", "没有可清理的回收实例。"); return; }
+                var picker = new ComboBox { Header = "永久删除的回收实例", ItemsSource = items.Select(item => $"{item.Instance.Name} · {item.ArchiveRoot}/{item.Entry}").ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+                var select = Ui.Dialog("清理回收实例", Ui.Stack(picker, Ui.Text("选择一项后预览删除范围。此操作无法通过启动器恢复。", 12)), "预览删除");
+                if (await select.ShowAsync() != ContentDialogResult.Primary) return;
+                App.Workspace.Core.RequireGameDirectory(root); EnsureIdle();
+                var selected = items[picker.SelectedIndex];
+                plan = await Task.Run(() => store.PlanArchivedDeletion(selected));
+            }
+            else
+            {
+                if (App.Workspace.SelectedInstance?.Source is not GameInstance source) return;
+                plan = await Task.Run(() => store.PlanDeletion(source));
+            }
+            App.Workspace.Core.RequireGameDirectory(root); EnsureIdle();
+            var name = new TextBox { Header = "输入实例名称以确认永久删除" };
+            var scope = plan.Synthetic ? "仅隐藏已有运行版本的实例入口，保留版本文件。" : $"将永久删除实例拥有的目录：\n{plan.Path}\n共 {plan.FileCount:N0} 个文件，{plan.Bytes / 1048576d:F2} MiB。";
+            var confirm = Ui.Dialog("永久删除：" + plan.Name, Ui.Stack(Ui.Text(scope), Ui.Text("共享游戏文件、运行库、其他实例和独立备份目录保留。删除开始后无法撤销；如需恢复请先使用备份或移入回收目录。", 12), Ui.Text("实例名称：" + plan.Name), name), "永久删除");
+            confirm.IsPrimaryButtonEnabled = false;
+            name.TextChanged += (_, _) => confirm.IsPrimaryButtonEnabled = string.Equals(name.Text, plan.Name, StringComparison.Ordinal);
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            App.Workspace.Core.RequireGameDirectory(root); EnsureIdle();
+            await App.Workspace.RunTaskAsync("永久删除 " + plan.Name, plan.Path, async (_, ct) => await Task.Run(() => store.Delete(plan, ct), ct));
+            Refresh();
+        }
+        catch (Exception error) { await Ui.ExplainAsync("永久删除失败", error.Message); }
+    }
     private async void ImportLegacySnapshot(object sender, RoutedEventArgs args) => await ShowLegacySnapshotDialogAsync();
     internal async Task ShowLegacySnapshotDialogAsync()
     {
