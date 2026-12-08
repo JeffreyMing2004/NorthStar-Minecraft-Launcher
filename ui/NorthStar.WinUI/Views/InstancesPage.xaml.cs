@@ -51,8 +51,9 @@ public sealed partial class InstancesPage : Page
             }
             else
             {
+                input = GameDirectories.Normalize(input);
                 if (!Directory.Exists(Path.Combine(input, "versions"))) throw new DirectoryNotFoundException("目录中未找到 versions 文件夹。");
-                App.Workspace.Settings.GameDirectory = input; App.Workspace.SaveSettings(); Refresh();
+                App.Workspace.SwitchGameDirectory(input); Refresh();
             }
         }
         catch (Exception error) { await Ui.ExplainAsync("导入失败", error.Message); }
@@ -133,8 +134,10 @@ public sealed partial class InstancesPage : Page
         if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "更新模组需要退出当前实例。"); return; }
         try
         {
+            var originalDirectory = App.Workspace.Settings.GameDirectory;
             var service = new LocalContentService(App.Workspace.Core);
             var updates = await service.UpdatesAsync(source);
+            App.Workspace.Core.RequireGameDirectory(originalDirectory);
             if (updates.Count == 0) { await Ui.ExplainAsync("暂无更新", "Modrinth 未返回匹配当前游戏版本和加载器的新版本。已锁定或禁用的模组不会更新。"); return; }
             var summary = Ui.Stack(Ui.Text("自动备份后更新以下模组："));
             foreach (var update in updates) summary.Children.Add(Ui.Text(update.Mod.Name + " → " + update.FileName, 12));
@@ -153,9 +156,11 @@ public sealed partial class InstancesPage : Page
         if (await select.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
+            var originalDirectory = App.Workspace.Settings.GameDirectory;
             var service = new PackUpdateService(App.Workspace.Core);
             PackUpdatePlan? plan = null;
             await App.Workspace.RunTaskAsync("准备整合包升级", source.Name, async (progress, ct) => plan = await service.PrepareAsync(source, path.Text.Trim(), progress, ct));
+            App.Workspace.Core.RequireGameDirectory(originalDirectory);
             if (plan is null) { App.MainWindow.Navigate("tasks"); return; }
             var changes = Ui.Stack(Ui.Text($"{plan.PreviousVersion} → {plan.NextVersion}"));
             foreach (var change in plan.Changes.Take(200)) changes.Children.Add(Ui.Text(change, 12));
@@ -181,10 +186,15 @@ public sealed partial class InstancesPage : Page
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         await App.Workspace.RunTaskAsync("导入模组", source.Name, async (_, ct) => await new LocalContentService(App.Workspace.Core).ImportAsync(source, path.Text.Trim(), ct));
     }
-    private async void OpenDetails(object sender, RoutedEventArgs args) => await ShowDetailsAsync();
+    private async void OpenDetails(object sender, RoutedEventArgs args)
+    {
+        try { await ShowDetailsAsync(); }
+        catch (Exception error) { await Ui.ExplainAsync("无法打开实例内容", error.Message); }
+    }
     internal async Task ShowDetailsAsync()
     {
         if (InstanceList.SelectedItem is not InstanceModel { Source: GameInstance source } instance) return;
+        var originalDirectory = App.Workspace.Settings.GameDirectory;
         var directory = App.Workspace.Core.Instances.GameDirectory(source);
         var tabs = new TabView { IsAddTabButtonVisible = false, Width = 540, Height = 380 };
         StackPanel Files(string folder, bool toggles)
@@ -241,6 +251,7 @@ public sealed partial class InstancesPage : Page
         foreach (var world in await Task.Run(() => GameData.Worlds(directory)))
             worlds.Children.Add(Ui.Text(world.Error is null ? $"{world.Name}\n{world.Version} · {world.Mode}\n最近游玩：{world.LastPlayed?.ToLocalTime():yyyy-MM-dd HH:mm}\n游玩时长：{world.PlayTime?.TotalHours:F1} 小时" : world.Name + "：" + world.Error, 13));
         if (worlds.Children.Count == 0) worlds.Children.Add(Ui.Text("没有找到存档。"));
+        App.Workspace.Core.RequireGameDirectory(originalDirectory);
         var screenshots = Ui.Stack();
         var screenshotDirectory = Path.Combine(directory, "screenshots");
         if (Directory.Exists(screenshotDirectory))

@@ -49,8 +49,7 @@ internal static class UiVerification
             App.Workspace.Core.Instances.Archive(recycle);
             window.Navigate("instances"); await Task.Delay(150);
             var recoveryTask = ((InstancesPage)window.PageFrame.Content).ShowRestoreArchivedDialogAsync();
-            await Task.Delay(200);
-            var recoveryDialog = Ui.ActiveDialog ?? throw new InvalidOperationException("Recovery dialog did not open.");
+            var recoveryDialog = await WaitForDialogAsync(recoveryTask);
             var recoveryPicker = ((StackPanel)recoveryDialog.Content).Children.OfType<ComboBox>().Single();
             Check("recovery dialog lists recycled instance metadata", recoveryPicker.Items.Count == 1 && recoveryPicker.SelectedItem.ToString()!.Contains("验证回收实例"));
             recoveryDialog.Hide(); await recoveryTask;
@@ -92,21 +91,25 @@ internal static class UiVerification
             query.Text = ""; await Task.Delay(400); ((ComboBox)instances.FindName("GroupFilter")).SelectedIndex = 1; await Task.Delay(150);
             Check("pinned filter", instances.ViewModel.Filtered.Count == 1 && instances.ViewModel.Filtered[0].IsPinned);
             ((ComboBox)instances.FindName("GroupFilter")).SelectedIndex = 0; await Task.Delay(100);
-            var detailsTask = instances.ShowDetailsAsync(); await Task.Delay(200);
-            var details = Ui.ActiveDialog ?? throw new InvalidOperationException("Details dialog did not open.");
+            var detailsTask = instances.ShowDetailsAsync();
+            var details = await WaitForDialogAsync(detailsTask);
             Check("instance details are backed by disk content", details.Content is TabView { TabItems.Count: 5 });
             await CaptureAsync(details, outputDirectory, "instance-dialog.png"); details.Hide(); await detailsTask;
             window.Navigate("downloads"); await Task.Delay(120);
             var downloads = (DownloadsPage)window.PageFrame.Content;
             var installTask = downloads.ShowInstallDialogAsync(new GameVersionModel("1.21.4", "正式版", "验证数据"));
-            await Task.Delay(200);
-            var install = Ui.ActiveDialog ?? throw new InvalidOperationException("Install dialog did not open.");
+            var install = await WaitForDialogAsync(installTask);
             var nameField = ((StackPanel)install.Content).Children.OfType<TextBox>().Single();
             nameField.Text = " "; await Task.Delay(80); Check("install rejects blank names", !install.IsPrimaryButtonEnabled);
             nameField.Text = "验证世界"; await Task.Delay(80); Check("install accepts valid names", install.IsPrimaryButtonEnabled);
             install.Hide(); await installTask; Check("cancelling installation does not create task", App.Workspace.Tasks.Count == 0);
             var runTask = App.Workspace.RunTaskAsync("取消回归", "仅验证取消与 UI 通知", async (progress, ct) => { progress.Report(new("正在运行", 1, 2)); await Task.Delay(TimeSpan.FromSeconds(10), ct); });
-            await Task.Delay(80); var task = App.Workspace.Tasks.Single(); task.Cancellation.Cancel(); await runTask;
+            await Task.Delay(80);
+            var blockedDirectory = Path.Combine(App.Workspace.Core.DataDirectory, "blocked-directory-switch");
+            var directoryBlocked = false;
+            try { App.Workspace.SwitchGameDirectory(blockedDirectory); } catch (InvalidOperationException) { directoryBlocked = true; }
+            Check("running task prevents directory switch before creating target", directoryBlocked && !Directory.Exists(blockedDirectory));
+            var task = App.Workspace.Tasks.Single(); task.Cancellation.Cancel(); await runTask;
             Check("task cancellation terminates work", task.Status == "已取消" && !task.IsRunning);
             window.Navigate("tasks"); await Task.Delay(120);
             Check("task list displays real state", ((TasksPage)window.PageFrame.Content).FindName("TaskList") is ListView { Items.Count: 1 });
@@ -118,6 +121,29 @@ internal static class UiVerification
             Check("manual memory enables input", ((Slider)settings.FindName("MemorySlider")).IsEnabled);
             ((ToggleSwitch)settings.FindName("AutoJava")).IsOn = false;
             Check("manual Java enables input", ((TextBox)settings.FindName("JavaPath")).IsEnabled);
+            var originalDirectory = App.Workspace.Settings.GameDirectory; var originalSelection = App.Workspace.SelectedInstance?.Id;
+            var otherDirectory = Path.Combine(App.Workspace.Core.DataDirectory, "other-games");
+            new InstanceStore(otherDirectory).Save(new GameInstance { Id = "directory-switch-fixture", Name = "另一目录的实例", VersionId = "1.21.4" });
+            settings.SwitchDirectory(otherDirectory);
+            Check("directory switch reloads only target instances", App.Workspace.Instances.Count == 1 && App.Workspace.SelectedInstance?.Id == "directory-switch-fixture");
+            Check("settings directory selector follows active root", ((ComboBox)settings.FindName("KnownDirectories")).SelectedItem as string == otherDirectory);
+            var job = new InstallJob(new("fixture", "release", "https://fixture.invalid/no-network", "", ""), "目录绑定验证", "原版", GameDirectory: originalDirectory);
+            var retryFixture = new DownloadTaskModel(job.Name, "验证任务目录绑定") { Installation = job, Status = "已中断，可重试" }; App.Workspace.Tasks.Add(retryFixture);
+            var retryTask = App.Workspace.RetryAsync(retryFixture);
+            var retryDialog = await WaitForDialogAsync(retryTask);
+            Check("retry in another directory asks user to switch without starting work", retryDialog.Title as string == "请切换游戏目录" && !retryFixture.IsRunning);
+            retryDialog.Hide(); await retryTask;
+            Check("blocked retry retains original task", App.Workspace.Tasks.Contains(retryFixture));
+            Check("saved installation retains its original game directory", JsonSerializer.Deserialize<InstallJob>(JsonSerializer.Serialize(job, Storage.Json), Storage.Json)?.GameDirectory == originalDirectory);
+            App.Workspace.RemoveTask(retryFixture);
+            ((ComboBox)settings.FindName("KnownDirectories")).SelectedItem = originalDirectory;
+            Check("selecting directory stages path without switching immediately", App.Workspace.Settings.GameDirectory == otherDirectory && ((TextBox)settings.FindName("GameDirectory")).Text == originalDirectory);
+            settings.SwitchDirectory(originalDirectory);
+            Check("switching back restores previous instance selection", App.Workspace.SelectedInstance?.Id == originalSelection && App.Workspace.Instances.Count == 3);
+            ((ComboBox)settings.FindName("KnownDirectories")).StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 }); await Task.Delay(150);
+            await CaptureAsync(window.LayoutRoot, outputDirectory, "settings-game-directories.png");
+            settings.ForgetDirectory(otherDirectory);
+            Check("forgetting directory leaves game files intact", Directory.Exists(otherDirectory) && ((ComboBox)settings.FindName("KnownDirectories")).Items.Count == 1);
             var scale = window.LayoutRoot.XamlRoot.RasterizationScale;
             window.AppWindow.Resize(new((int)(900 * scale), (int)(700 * scale))); window.Navigate("home"); await Task.Delay(250);
             Check("compact home hides companion", ((HomePage)window.PageFrame.Content).FindName("PlayerCard") is Border { Visibility: Visibility.Collapsed });
@@ -128,6 +154,16 @@ internal static class UiVerification
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(outputDirectory, "results.json"), JsonSerializer.Serialize(new { passed = false, results, error = error.ToString() }, Storage.Json)); }
         finally { Ui.ActiveDialog?.Hide(); window.AppWindow.Resize(originalSize); window.Close(); }
+    }
+    private static async Task<ContentDialog> WaitForDialogAsync(Task operation)
+    {
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        while (Ui.ActiveDialog is null && deadline.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            if (operation.IsCompleted) { await operation; break; }
+            await Task.Delay(50);
+        }
+        return Ui.ActiveDialog ?? throw new InvalidOperationException("Expected dialog did not open within five seconds.");
     }
     private static async Task CaptureAsync(FrameworkElement root, string directory, string name)
     {

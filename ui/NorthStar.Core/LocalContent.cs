@@ -10,7 +10,24 @@ public sealed record ModUpdate(LocalMod Mod, string ExpectedHash, string Version
 
 public sealed class LocalContentService(LauncherWorkspace workspace)
 {
-    private string LockPath(GameInstance instance) => Storage.Child(workspace.DataDirectory, "mod-locks/" + Storage.Id(instance.Id) + ".json");
+    private string LockPath(GameInstance instance) => Storage.Child(workspace.DataDirectory, "mod-locks/" + GameDirectories.Key(workspace.Settings.GameDirectory) + "/" + Storage.Id(instance.Id) + ".json");
+    internal static void MigrateLegacyLocks(string dataDirectory, string gameDirectory)
+    {
+        var directory = Storage.Child(dataDirectory, "mod-locks");
+        if (!Directory.Exists(directory)) return;
+        var legacy = Directory.EnumerateFiles(directory, "*.json").ToArray();
+        if (legacy.Length == 0) return;
+        var marker = Storage.Child(directory, ".legacy-root");
+        var originalRoot = Storage.Read(marker, () => GameDirectories.Normalize(gameDirectory));
+        var key = GameDirectories.Key(originalRoot);
+        if (!File.Exists(marker)) Storage.Write(marker, originalRoot);
+        foreach (var file in legacy)
+        {
+            var id = Storage.Id(Path.GetFileNameWithoutExtension(file));
+            var target = Storage.Child(directory, key + "/" + id + ".json");
+            if (!File.Exists(target)) Storage.Write(target, Storage.Read(file, () => new HashSet<string>()));
+        }
+    }
     public async Task ImportAsync(GameInstance instance, string source, CancellationToken ct = default)
     {
         if (!source.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || !File.Exists(source)) throw new InvalidDataException("请选择本地 JAR 模组。");

@@ -87,6 +87,8 @@ public sealed class LauncherSettings
     public double MemoryGiB { get; set; } = 4;
     public double DownloadThreads { get; set; } = 8;
     public string GameDirectory { get; set; } = Path.Combine(Storage.DefaultDataDirectory, "games");
+    public List<string> GameDirectories { get; set; } = [];
+    public Dictionary<string, string> SelectedInstancesByDirectory { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string JavaPath { get; set; } = "";
     public int SourceIndex { get; set; }
     public string CustomSource { get; set; } = "";

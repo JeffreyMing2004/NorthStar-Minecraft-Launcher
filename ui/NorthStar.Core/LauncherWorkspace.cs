@@ -18,7 +18,9 @@ public sealed class LauncherWorkspace : IDisposable
     {
         DataDirectory = dataDirectory ?? Storage.DefaultDataDirectory;
         Settings = Storage.Read(Path.Combine(DataDirectory, "settings.json"), () => new LauncherSettings());
+        Settings.GameDirectory = GameDirectories.Normalize(Settings.GameDirectory);
         Accounts = Storage.Read(Path.Combine(DataDirectory, "accounts.json"), () => new List<PlayerAccount>());
+        LocalContentService.MigrateLegacyLocks(DataDirectory, Settings.GameDirectory);
         Downloader = new(Settings);
         Authentication = new(vault);
         Minecraft = new(Settings, Downloader);
@@ -27,10 +29,65 @@ public sealed class LauncherWorkspace : IDisposable
     }
     public void Save()
     {
-        if (!Path.IsPathFullyQualified(Settings.GameDirectory)) throw new ArgumentException("游戏目录必须为绝对路径。");
+        Settings.GameDirectory = GameDirectories.Normalize(Settings.GameDirectory);
+        Settings.GameDirectories = GameDirectories.List(Settings).ToList();
+        RememberSelection(Settings.GameDirectory, Settings.SelectedInstance);
         Directory.CreateDirectory(Settings.GameDirectory);
         Storage.Write(Path.Combine(DataDirectory, "settings.json"), Settings);
         Storage.Write(Path.Combine(DataDirectory, "accounts.json"), Accounts);
+    }
+    private void RememberSelection(string directory, string? id)
+    {
+        foreach (var key in Settings.SelectedInstancesByDirectory.Keys.Where(key => string.Equals(key, directory, StringComparison.OrdinalIgnoreCase)).ToArray())
+            Settings.SelectedInstancesByDirectory.Remove(key);
+        if (id is not null) Settings.SelectedInstancesByDirectory[directory] = id;
+    }
+    public void SwitchGameDirectory(string path)
+    {
+        if (!mutation.Wait(0)) throw new InvalidOperationException("游戏操作正在执行，请结束后再切换目录。");
+        try
+        {
+            var target = GameDirectories.Normalize(path);
+            var oldRoot = Settings.GameDirectory; var oldSelection = Settings.SelectedInstance;
+            var oldDirectories = Settings.GameDirectories; var oldSelections = Settings.SelectedInstancesByDirectory;
+            // Parse target metadata before publishing the new active directory.
+            var instances = new InstanceStore(target).List();
+            Directory.CreateDirectory(target);
+            try
+            {
+                Settings.SelectedInstancesByDirectory = new(oldSelections, StringComparer.OrdinalIgnoreCase);
+                RememberSelection(GameDirectories.Normalize(oldRoot), oldSelection);
+                var selected = Settings.SelectedInstancesByDirectory.GetValueOrDefault(target);
+                Settings.GameDirectory = target;
+                Settings.SelectedInstance = instances.FirstOrDefault(item => item.Id == selected)?.Id ?? instances.FirstOrDefault()?.Id;
+                Settings.GameDirectories = GameDirectories.List(Settings).Append(GameDirectories.Normalize(oldRoot)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                RememberSelection(target, Settings.SelectedInstance);
+                Storage.Write(Path.Combine(DataDirectory, "settings.json"), Settings);
+            }
+            catch
+            {
+                Settings.GameDirectory = oldRoot; Settings.SelectedInstance = oldSelection;
+                Settings.GameDirectories = oldDirectories; Settings.SelectedInstancesByDirectory = oldSelections;
+                throw;
+            }
+        }
+        finally { mutation.Release(); }
+    }
+    public void ForgetGameDirectory(string path)
+    {
+        var target = GameDirectories.Normalize(path);
+        if (GameDirectories.Same(target, Settings.GameDirectory)) throw new InvalidOperationException("当前游戏目录不能从列表移除，请先切换目录。");
+        var old = Settings.GameDirectories;
+        try
+        {
+            Settings.GameDirectories = GameDirectories.List(Settings).Where(item => !GameDirectories.Same(item, target)).ToList();
+            Storage.Write(Path.Combine(DataDirectory, "settings.json"), Settings);
+        }
+        catch { Settings.GameDirectories = old; throw; }
+    }
+    public void RequireGameDirectory(string expected)
+    {
+        if (!GameDirectories.Same(expected, Settings.GameDirectory)) throw new InvalidOperationException("任务所属游戏目录与当前目录不同，请先切换回：" + expected);
     }
     public PlayerAccount AddOffline(string name)
     {
@@ -43,11 +100,12 @@ public sealed class LauncherWorkspace : IDisposable
         Accounts.RemoveAll(a => a.Id == account.Id && a.Kind == account.Kind && a.Server == account.Server);
         Accounts.Add(account); Settings.SelectedAccount = account.Id; Save();
     }
-    public async Task<GameInstance> InstallAsync(GameVersion version, string name, string loader, IProgress<DownloadProgress>? progress, CancellationToken ct = default, string? loaderVersion = null)
+    public async Task<GameInstance> InstallAsync(GameVersion version, string name, string loader, IProgress<DownloadProgress>? progress, CancellationToken ct = default, string? loaderVersion = null, string? expectedGameDirectory = null)
     {
         await mutation.WaitAsync(ct);
         try
         {
+            if (expectedGameDirectory is not null) RequireGameDirectory(expectedGameDirectory);
             var id = await Minecraft.InstallAsync(version, loaderVersion is null ? loader : "原版", progress, ct);
             if (loaderVersion is not null && loader != "原版") id = await Minecraft.InstallLoaderAsync(version.Id, loader, loaderVersion, progress, ct);
             var instance = new GameInstance { Name = name, VersionId = id, Loader = loader };

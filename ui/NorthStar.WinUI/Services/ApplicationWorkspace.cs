@@ -48,12 +48,18 @@ public sealed class ApplicationWorkspace : ObservableModel
         try
         {
             foreach (var task in Storage.Read(Path.Combine(Core.DataDirectory, "tasks.json"), () => new List<SavedTask>()))
-                Tasks.Add(new(task.Name, task.Detail) { Installation = task.Installation, Status = task.Status == "已完成" || task.Status == "已取消" ? task.Status : "已中断，可重试" });
+                Tasks.Add(new(task.Name, task.Detail) { Installation = task.Installation is { } installation ? installation with { GameDirectory = installation.GameDirectory ?? Settings.GameDirectory } : null, Status = task.Status == "已完成" || task.Status == "已取消" ? task.Status : "已中断，可重试" });
         }
         catch (Exception error) { StartupError = error.Message; }
     }
     private void SaveSafely() { try { Core.Save(); } catch (Exception error) { StartupError = error.Message; } }
     public void SaveSettings() { Core.Save(); Reload(); }
+    public bool HasRunningGames => games.Values.Any(game => !game.HasExited);
+    public void EnsureDirectoryCanChange()
+    {
+        if (Tasks.Any(task => task.IsRunning) || HasRunningGames) throw new InvalidOperationException("请先退出游戏并等待当前任务结束，再更改游戏目录。");
+    }
+    public void SwitchGameDirectory(string path) { EnsureDirectoryCanChange(); Core.SwitchGameDirectory(path); Reload(); }
     public void Reload()
     {
         var instanceId = Settings.SelectedInstance;
@@ -82,6 +88,7 @@ public sealed class ApplicationWorkspace : ObservableModel
     public async Task RunTaskAsync(string name, string detail, Func<IProgress<DownloadProgress>, CancellationToken, Task> action, InstallJob? installation = null)
     {
         var task = new DownloadTaskModel(name, detail) { Installation = installation };
+        var gameDirectory = Settings.GameDirectory;
         Tasks.Add(task);
         var progress = new Progress<DownloadProgress>(p => { task.Status = p.Stage; task.Progress = p.Total > 0 ? 100d * p.Completed / p.Total : 0; });
         task.IsRunning = true;
@@ -90,6 +97,7 @@ public sealed class ApplicationWorkspace : ObservableModel
         {
             SaveTasks();
             await operations.WaitAsync(task.Cancellation.Token); acquired = true;
+            Core.RequireGameDirectory(installation?.GameDirectory ?? gameDirectory);
             await action(progress, task.Cancellation.Token);
             task.Status = "已完成"; task.Progress = 100;
         }
@@ -106,13 +114,19 @@ public sealed class ApplicationWorkspace : ObservableModel
     public Task InstallAsync(GameVersionModel version, string name, string loader, string? loaderVersion = null)
     {
         if (version.Source is null) throw new InvalidOperationException("版本信息尚未加载。");
-        return RunTaskAsync(name, $"Minecraft {version.Version} · {loader} {loaderVersion}", async (progress, ct) => await Core.InstallAsync(version.Source, name, loader, progress, ct, loaderVersion), new(version.Source, name, loader, loaderVersion));
+        var root = Settings.GameDirectory;
+        return RunTaskAsync(name, $"Minecraft {version.Version} · {loader} {loaderVersion}", async (progress, ct) => await Core.InstallAsync(version.Source, name, loader, progress, ct, loaderVersion, root), new(version.Source, name, loader, loaderVersion, root));
     }
-    public Task RetryAsync(DownloadTaskModel task)
+    public async Task RetryAsync(DownloadTaskModel task)
     {
-        if (task.Installation is not InstallJob job || task.IsRunning) return Task.CompletedTask;
+        if (task.Installation is not InstallJob job || task.IsRunning) return;
+        if (job.GameDirectory is not null && !GameDirectories.Same(job.GameDirectory, Settings.GameDirectory))
+        {
+            await Views.Ui.ExplainAsync("请切换游戏目录", "此任务属于：\n" + job.GameDirectory + "\n请先在设置中切换回该目录，再重试。");
+            return;
+        }
         Tasks.Remove(task);
-        return RunTaskAsync(job.Name, task.Detail, async (progress, ct) => await Core.InstallAsync(job.Version, job.Name, job.Loader, progress, ct, job.LoaderVersion), job);
+        await RunTaskAsync(job.Name, task.Detail, async (progress, ct) => await Core.InstallAsync(job.Version, job.Name, job.Loader, progress, ct, job.LoaderVersion, job.GameDirectory), job);
     }
     public void RemoveTask(DownloadTaskModel task) { if (task.IsRunning) { task.Cancellation.Cancel(); return; } Tasks.Remove(task); SaveTasks(); }
     public async Task LaunchAsync()

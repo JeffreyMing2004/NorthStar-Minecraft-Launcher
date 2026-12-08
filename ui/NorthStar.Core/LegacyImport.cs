@@ -16,15 +16,19 @@ public static class LegacyImport
         var legacyAccounts = File.Exists(accountsPath) ? JsonNode.Parse(File.ReadAllText(accountsPath))!.AsObject() : new JsonObject();
         // Validate all legacy appearance files before changing settings, accounts or caches.
         var appearanceFiles = LegacyAppearanceImport.Prepare(directory, workspace.DataDirectory, legacyAccounts["accounts"]?.AsArray() ?? []);
+        // Resolve the Rust directory catalog before mutating the current workspace.
+        var importedGame = legacy["game_directory"]?.GetValue<string>();
+        var importedDirectories = (legacy["game_directories"]?.AsArray() ?? []).Select(item => GameDirectories.Normalize(item!.GetValue<string>())).ToList();
+        if (!string.IsNullOrWhiteSpace(importedGame)) importedGame = GameDirectories.Normalize(importedGame);
+        else importedGame = workspace.Settings.GameDirectory;
+        importedDirectories.Add(importedGame);
+        importedDirectories = GameDirectories.List(workspace.Settings).Concat(importedDirectories).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var backup = Path.Combine(workspace.DataDirectory, "migration-backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(backup);
         foreach (var name in new[] { "settings.json", "accounts.json" }) if (File.Exists(Path.Combine(workspace.DataDirectory, name))) File.Copy(Path.Combine(workspace.DataDirectory, name), Path.Combine(backup, name));
         var settings = workspace.Settings;
-        if (legacy["game_directory"]?.GetValue<string>() is { Length: > 0 } game)
-        {
-            if (!Path.IsPathFullyQualified(game)) throw new InvalidDataException("旧版游戏目录不是绝对路径，请先手动设置。");
-            settings.GameDirectory = game;
-        }
+        settings.GameDirectory = importedGame;
+        settings.GameDirectories = importedDirectories;
         settings.JavaPath = legacy["java_path"]?.GetValue<string>() ?? settings.JavaPath;
         settings.AutoJava = legacy["auto_java"]?.GetValue<bool>() ?? true;
         settings.AutoMemory = legacy["auto_memory"]?.GetValue<bool>() ?? true;
