@@ -356,6 +356,51 @@ public sealed partial class InstancesPage : Page
         await App.Workspace.RunTaskAsync("卸载受管模组", source.Name, async (_, ct) => await service.RemoveAsync(source, plan, ct));
         Refresh();
     }
+    private async void ManageResources(object sender, RoutedEventArgs args) => await ShowResourcesAsync();
+    internal async Task ShowResourcesAsync(LocalResourceKind initialKind = LocalResourceKind.ResourcePack)
+    {
+        try
+        {
+            if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+            void Idle()
+            {
+                if (App.Workspace.IsRunning(instance) || App.Workspace.Tasks.Any(task => task.IsRunning)) throw new InvalidOperationException("退出游戏并等待当前任务结束后再管理资源。");
+            }
+            Idle(); var root = App.Workspace.Settings.GameDirectory;
+            var service = new LocalResourceService(App.Workspace.Core);
+            var kind = new ComboBox { Header = "资源类型", ItemsSource = new[] { "资源包", "光影" }, SelectedIndex = (int)initialKind, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var picker = new ComboBox { Header = "资源", HorizontalAlignment = HorizontalAlignment.Stretch };
+            var action = new ComboBox { Header = "操作", ItemsSource = new[] { "启用", "禁用", "移入回收目录" }, SelectedIndex = 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+            IReadOnlyList<LocalResourceEntry> entries = [];
+            var dialog = Ui.Dialog("管理资源包 / 光影", Ui.Stack(kind, picker, action, Ui.Text("支持 ZIP 和文件夹，缺失的登记项仅显示。禁用会将文件移出游戏资源目录；启用后需在游戏中选择。每次变更先创建完整备份，回收文件保存在实例内。", 12)), "预览变更");
+            void Select() { var valid = picker.SelectedIndex >= 0 && picker.SelectedIndex < entries.Count; dialog.IsPrimaryButtonEnabled = valid && !entries[picker.SelectedIndex].Missing; if (valid) action.SelectedIndex = entries[picker.SelectedIndex].Enabled ? 1 : 0; }
+            void Load()
+            {
+                App.Workspace.Core.RequireGameDirectory(root);
+                entries = service.List(source, (LocalResourceKind)kind.SelectedIndex);
+                picker.ItemsSource = entries.Select(entry => $"{entry.Name} · {(entry.Missing ? "缺失" : entry.Enabled ? "启用" : "禁用")} · {(entry.IsDirectory ? "文件夹" : "ZIP")} · {entry.Bytes:N0} 字节{(entry.PackOwned ? " · 整合包资源" : "")}\n{entry.RelativePath}").ToArray();
+                picker.SelectedIndex = entries.Count > 0 ? 0 : -1; Select();
+            }
+            picker.SelectionChanged += (_, _) => Select();
+            kind.SelectionChanged += (_, _) => { try { Load(); } catch (Exception error) { entries = []; picker.ItemsSource = new[] { error.Message }; picker.SelectedIndex = -1; dialog.IsPrimaryButtonEnabled = false; } };
+            Load();
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            Idle(); App.Workspace.Core.RequireGameDirectory(root);
+            var plan = await service.PlanAsync(source, (LocalResourceKind)kind.SelectedIndex, entries[picker.SelectedIndex], (LocalResourceAction)action.SelectedIndex);
+            await ShowResourcePreviewAsync(source, plan);
+        }
+        catch (Exception error) { await Ui.ExplainAsync("管理资源失败", error.Message); }
+    }
+    internal async Task ShowResourcePreviewAsync(GameInstance source, LocalResourcePlan plan)
+    {
+        var label = plan.Action switch { LocalResourceAction.Enable => "启用", LocalResourceAction.Disable => "禁用", _ => "移入回收目录" };
+        var confirm = Ui.Dialog("确认资源变更", Ui.Text($"{label}：{plan.Entry.Name}\n来源：{plan.Entry.RelativePath}\n目标：{plan.Target}\n大小：{plan.Entry.Bytes:N0} 字节\n{(plan.Entry.PackOwned ? "此资源属于整合包，操作将同步整合包文件记录。\n" : "")}将先创建完整备份。启用仅恢复文件位置，仍需在游戏内选择资源包或光影。"), "备份并执行");
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        if (App.Workspace.SelectedInstance is not { } instance || instance.Id != source.Id || App.Workspace.IsRunning(instance) || App.Workspace.Tasks.Any(task => task.IsRunning)) throw new InvalidOperationException("实例已切换或正在运行，请刷新后重试。");
+        App.Workspace.Core.RequireGameDirectory(plan.Root);
+        await App.Workspace.RunTaskAsync(label + "资源", source.Name, async (progress, ct) => await new LocalResourceService(App.Workspace.Core).ApplyAsync(plan, progress, ct));
+        Refresh();
+    }
     private async void UpgradePack(object sender, RoutedEventArgs args)
     {
         if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;

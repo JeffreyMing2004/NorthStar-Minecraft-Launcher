@@ -37,6 +37,7 @@
       <Button Content="检查模组更新" Click="CheckModUpdates" HorizontalAlignment="Stretch" />
       <Button Content="检查受管模组兼容性" Click="CheckManagedContent" HorizontalAlignment="Stretch" />
       <Button Content="管理 / 卸载受管模组" Click="ManageContent" HorizontalAlignment="Stretch" />
+      <Button Content="管理资源包 / 光影" Click="ManageResources" HorizontalAlignment="Stretch" />
       <ToggleButton x:Name="PinButton" Content="固定此实例" Click="PinInstance" HorizontalAlignment="Stretch" />
       <Button Content="启动游戏" Click="LaunchInstance" Style="{StaticResource BrandButtonStyle}" HorizontalAlignment="Stretch" />
       <Button Content="结束游戏进程" Click="StopInstance" HorizontalAlignment="Stretch" />
