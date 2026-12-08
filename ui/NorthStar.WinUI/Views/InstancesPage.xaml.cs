@@ -89,6 +89,24 @@ public sealed partial class InstancesPage : Page
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         await App.Workspace.RunTaskAsync("恢复 " + source.Name, Path.GetFileName(backups[picker.SelectedIndex]), async (_, ct) => await App.Workspace.Core.Instances.RestoreAsync(source, backups[picker.SelectedIndex], ct));
     }
+    private async void RestoreArchivedInstance(object sender, RoutedEventArgs args) => await ShowRestoreArchivedDialogAsync();
+    internal async Task ShowRestoreArchivedDialogAsync()
+    {
+        try
+        {
+            if (App.Workspace.Tasks.Any(t => t.IsRunning)) { await Ui.ExplainAsync("请等待任务结束", "当前任务结束后再恢复回收实例。"); return; }
+            var archived = App.Workspace.Core.Instances.Archived();
+            if (archived.Count == 0) { await Ui.ExplainAsync("回收目录为空", "没有可以恢复的实例。"); return; }
+            var picker = new ComboBox { Header = "回收实例", ItemsSource = archived.Select(item => item.Instance.Name + " · " + item.Instance.VersionId).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var dialog = Ui.Dialog("恢复回收实例", Ui.Stack(picker, Ui.Text("恢复实例原有的模组、存档和设置。同名目录已存在时会停止恢复。", 12)), "恢复");
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var selected = archived[picker.SelectedIndex];
+            var restored = App.Workspace.Core.Instances.RestoreArchived(selected.Entry, selected.ArchiveRoot);
+            App.Workspace.Settings.SelectedInstance = restored.Id;
+            App.Workspace.SaveSettings(); Refresh();
+        }
+        catch (Exception error) { await Ui.ExplainAsync("恢复失败", error.Message); }
+    }
     private async void CloneInstance(object sender, RoutedEventArgs args)
     {
         if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;

@@ -21,8 +21,8 @@ public sealed class PlayerPreview : UserControl
     {
         Content = image;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, "可拖动旋转的 3D 玩家皮肤");
-        Loaded += async (_, _) => { App.Workspace.PropertyChanged += WorkspaceChanged; await LoadSkinAsync(); };
-        Unloaded += (_, _) => { App.Workspace.PropertyChanged -= WorkspaceChanged; loading?.Cancel(); };
+        Loaded += async (_, _) => { App.Workspace.PropertyChanged += WorkspaceChanged; App.Workspace.SkinChanged += SkinChanged; await LoadSkinAsync(); };
+        Unloaded += (_, _) => { App.Workspace.PropertyChanged -= WorkspaceChanged; App.Workspace.SkinChanged -= SkinChanged; loading?.Cancel(); };
         PointerPressed += (_, e) => { pointerX = e.GetCurrentPoint(this).Position.X; CapturePointer(e.Pointer); e.Handled = true; };
         PointerMoved += (_, e) => { if (pointerX is not double last) return; var x = e.GetCurrentPoint(this).Position.X; yaw += (float)(x - last) * .015f; pointerX = x; Render(); };
         PointerReleased += (_, e) => { pointerX = null; ReleasePointerCapture(e.Pointer); };
@@ -32,6 +32,7 @@ public sealed class PlayerPreview : UserControl
     {
         if (e.PropertyName == nameof(App.Workspace.SelectedAccount)) await LoadSkinAsync();
     }
+    private async void SkinChanged(object? sender, EventArgs e) => await LoadSkinAsync();
     private async Task LoadSkinAsync()
     {
         loading?.Cancel(); loading = new(); var ct = loading.Token;
@@ -50,8 +51,10 @@ public sealed class PlayerPreview : UserControl
     internal static async Task<SkinTexture> DecodeAsync(string path, bool slim, CancellationToken ct)
     {
         await using var file = File.OpenRead(path);
+        if (file.Length > 1024 * 1024) throw new InvalidDataException("皮肤不能超过 1 MiB。");
         using var random = file.AsRandomAccessStream();
         var decoder = await BitmapDecoder.CreateAsync(random).AsTask(ct);
+        if (decoder.DecoderInformation.CodecId != BitmapDecoder.PngDecoderId) throw new InvalidDataException("皮肤必须是 PNG 文件。");
         if (decoder.PixelWidth != 64 || decoder.PixelHeight is not (32 or 64)) throw new InvalidDataException("皮肤尺寸应为 64×64 或 64×32。");
         var pixels = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask(ct);
         return SkinRenderer.Normalize(pixels.DetachPixelData(), (int)decoder.PixelWidth, (int)decoder.PixelHeight, slim);

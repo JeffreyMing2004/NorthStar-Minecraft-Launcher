@@ -13,6 +13,8 @@ public sealed class ApplicationWorkspace : ObservableModel
     public ObservableCollection<AccountModel> Accounts { get; } = [];
     public ObservableCollection<DownloadTaskModel> Tasks { get; } = [];
     public ObservableCollection<string> Logs { get; } = [];
+    public event EventHandler? SkinChanged;
+    public void RefreshSkin() => SkinChanged?.Invoke(this, EventArgs.Empty);
     public ContentModel[] Content { get; private set; } = [];
     public GameVersionModel[] Versions { get; private set; } = [];
     public LauncherSettings Settings => Core.Settings;

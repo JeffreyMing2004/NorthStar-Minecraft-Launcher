@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Buffers.Binary;
 
 namespace NorthStar.Core;
 
@@ -18,7 +19,14 @@ public sealed class SkinService(AccountService authentication, string dataDirect
         await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 16 * 1024, useAsync: true);
         var bytes = new byte[(int)info.Length]; var read = 0;
         while (read < bytes.Length) { var count = await input.ReadAsync(bytes.AsMemory(read), ct); if (count == 0) break; read += count; }
-        if (read != bytes.Length || !bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) throw new InvalidDataException("皮肤必须是 PNG 文件。");
+        if (read != bytes.Length || bytes.Length < 33 || !bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+            BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(8)) != 13 || !bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8))
+            throw new InvalidDataException("皮肤必须是 PNG 文件。");
+        var width = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16));
+        var height = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20));
+        if (width != 64 || height is not (32 or 64)) throw new InvalidDataException("皮肤必须为 64×64 或 64×32 PNG。");
+        if (height == 32 && slim) throw new InvalidDataException("传统皮肤不支持纤细手臂。");
+        ct.ThrowIfCancellationRequested();
         var destination = LocalPath(account); Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { await File.WriteAllBytesAsync(temporary, bytes, ct); File.Move(temporary, destination, true); Storage.Write(LocalMetaPath(account), new LocalSkinMetadata(slim)); }
@@ -32,7 +40,7 @@ public sealed class SkinService(AccountService authentication, string dataDirect
     }
     public async Task<PlayerSkin?> GetAsync(PlayerAccount account, CancellationToken ct = default)
     {
-        if (File.Exists(LocalPath(account)))
+        if (account.Kind == "offline" && File.Exists(LocalPath(account)))
         {
             var localSlim = File.Exists(LocalMetaPath(account)) && Storage.Read(LocalMetaPath(account), () => new LocalSkinMetadata(false)).Slim;
             return new(LocalPath(account), localSlim);

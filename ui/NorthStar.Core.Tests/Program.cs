@@ -156,6 +156,50 @@ Test("archive validation rejects traversal and duplicate paths before writing", 
     using (var zip = ZipFile.Open(duplicate, ZipArchiveMode.Create)) { zip.CreateEntry("a.txt"); zip.CreateEntry("A.txt"); }
     await Reject<InvalidDataException>(() => InstanceStore.ExtractAsync(duplicate, destination));
 });
+Test("recycled instances restore content, settings and metadata without overwriting conflicts", async () =>
+{
+    var store = new InstanceStore(PathFor("recycled"));
+    var instance = new GameInstance { Id = "recycle-test", Name = "恢复测试", VersionId = "1.21.4", Memory = 6144, Launch = new LaunchOptions { Fullscreen = true } };
+    store.Save(instance);
+    var game = store.GameDirectory(instance);
+    Directory.CreateDirectory(Path.Combine(game, "saves", "world"));
+    File.WriteAllText(Path.Combine(game, "saves", "world", "level.dat"), "world-content");
+    instance.Name = "更新名称";
+    var trash = store.Archive(instance);
+    Assert(!Directory.Exists(game) && store.List().Count == 0);
+    var archived = store.Archived().Single();
+    Assert(archived.Instance.Name == "更新名称" && archived.Instance.Memory == 6144);
+    Directory.CreateDirectory(game); File.WriteAllText(Path.Combine(game, "keep.txt"), "keep");
+    await Reject<IOException>(() => Task.FromResult(store.RestoreArchived(archived.Entry)));
+    Assert(Directory.Exists(trash) && File.ReadAllText(Path.Combine(game, "keep.txt")) == "keep");
+    File.Delete(Path.Combine(game, "keep.txt")); Directory.Delete(game);
+    var restored = store.RestoreArchived(archived.Entry);
+    Assert(restored.Launch?.Fullscreen == true && File.ReadAllText(Path.Combine(store.GameDirectory(restored), "saves", "world", "level.dat")) == "world-content");
+    Assert(store.Archived().Count == 0 && store.List().Single().Id == instance.Id);
+});
+Test("recycle recovery rejects traversal and metadata redirecting outside the instance directory", async () =>
+{
+    var store = new InstanceStore(PathFor("invalid-recycled"));
+    var instance = new GameInstance { Id = "invalid-recycle", Name = "Test", VersionId = "1.21.4" };
+    store.Save(instance); var trash = store.Archive(instance);
+    await Reject<InvalidDataException>(() => Task.FromResult(store.RestoreArchived("../escape")));
+    instance.GamePath = PathFor("outside-instance");
+    Storage.Write(Path.Combine(trash, "nscl-instance.json"), instance);
+    await Reject<InvalidDataException>(() => Task.FromResult(store.RestoreArchived(Path.GetFileName(trash))));
+    Assert(Directory.Exists(trash) && !Directory.Exists(instance.GamePath));
+});
+Test("Rust archived instances restore metadata while shared game content stays in place", async () =>
+{
+    var directory = PathFor("rust-recycled"); var store = new InstanceStore(directory);
+    var archive = Path.Combine(directory, "archived-instances", "archive-rust-fixture");
+    Storage.Write(Path.Combine(archive, "nscl-instance.json"), JsonNode.Parse("""{"id":"rust-shared","name":"Rust shared","version_id":"1.21.4","isolation":"shared","memory":6144,"future_field":{"kept":true}}"""));
+    Directory.CreateDirectory(Path.Combine(directory, "saves")); File.WriteAllText(Path.Combine(directory, "saves", "world.dat"), "shared-world");
+    var entry = store.Archived().Single(); Assert(entry.ArchiveRoot == "archived-instances");
+    var restored = store.RestoreArchived(entry.Entry, entry.ArchiveRoot);
+    Assert(store.GameDirectory(restored) == Path.GetFullPath(directory) && restored.Memory == 6144 && restored.AdditionalData!.ContainsKey("future_field"));
+    Assert(File.ReadAllText(Path.Combine(directory, "saves", "world.dat")) == "shared-world" && !Directory.Exists(archive));
+    await Reject<InvalidDataException>(() => Task.FromResult(store.RestoreArchived("anything", "../outside")));
+});
 Test("launch options preserve argument boundaries and reject identity overrides", async () =>
 {
     new LaunchOptions { JvmArguments = ["-Dexample=value with spaces"] }.Validate();
@@ -380,6 +424,13 @@ Test("offline local skin previews are persisted with model metadata and removabl
     var saved = await skins.SaveLocalAsync(account, source, true);
     Assert(saved.Slim && File.Exists(saved.Path));
     Assert((await skins.GetAsync(account))?.Slim == true);
+    var original = File.ReadAllBytes(saved.Path);
+    var invalid = PathFor("invalid-skin.png"); File.WriteAllBytes(invalid, [137, 80, 78, 71, 13, 10, 26, 10]);
+    await Reject<InvalidDataException>(() => skins.SaveLocalAsync(account, invalid, false));
+    Assert(File.ReadAllBytes(saved.Path).SequenceEqual(original) && (await skins.GetAsync(account))?.Slim == true);
+    using var cancel = new CancellationTokenSource(); cancel.Cancel();
+    await Reject<OperationCanceledException>(() => skins.SaveLocalAsync(account, source, false, cancel.Token));
+    Assert(File.ReadAllBytes(saved.Path).SequenceEqual(original));
     skins.RemoveLocal(account); Assert(!File.Exists(saved.Path));
     await Reject<InvalidOperationException>(() => skins.SaveLocalAsync(new PlayerAccount { Id = account.Id, Kind = "microsoft" }, source, false));
 });

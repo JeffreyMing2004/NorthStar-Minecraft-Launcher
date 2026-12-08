@@ -168,11 +168,56 @@ public sealed class InstanceStore(string root)
     public string Archive(GameInstance instance)
     {
         if (instance.Isolation != "isolated" || instance.GamePath is not null) throw new InvalidOperationException("共享或外部目录不能整体移除。");
+        Save(instance);
         var directory = Path.GetDirectoryName(Metadata(instance))!;
-        var trash = Storage.Child(Root, $"trash/{Storage.Id(instance.Id)}-{Guid.NewGuid():N}");
+        // Validate the entire tree before moving it, including nested links.
+        foreach (var file in Storage.Files(directory)) Storage.Child(directory, Path.GetRelativePath(directory, file).Replace('\\', '/'));
+        var trash = Storage.Child(Root, $"trash/archive-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.GetDirectoryName(trash)!);
         Directory.Move(directory, trash);
         return trash;
+    }
+    public IReadOnlyList<ArchivedInstance> Archived()
+    {
+        var items = new List<ArchivedInstance>();
+        foreach (var archiveRoot in new[] { "trash", "archived-instances" })
+        {
+            var trash = Storage.Child(Root, archiveRoot);
+            if (!Directory.Exists(trash)) continue;
+            foreach (var directory in Directory.EnumerateDirectories(trash))
+            {
+                var entry = Path.GetFileName(directory);
+                var metadata = Storage.Child(Root, $"{archiveRoot}/{Storage.Id(entry)}/nscl-instance.json");
+                if (!File.Exists(metadata)) continue;
+                var instance = Storage.Read(metadata, () => new GameInstance());
+                ValidateArchived(instance, archiveRoot);
+                items.Add(new(entry, instance) { ArchiveRoot = archiveRoot });
+            }
+        }
+        return items.OrderBy(item => item.Instance.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    private static void ValidateArchived(GameInstance instance, string archiveRoot)
+    {
+        Storage.Id(instance.Id); Storage.Id(instance.VersionId);
+        var isolationValid = instance.Isolation == "isolated" || archiveRoot == "archived-instances" && instance.Isolation is "shared" or "version";
+        if (!isolationValid || instance.GamePath is not null || string.IsNullOrWhiteSpace(instance.Name) || instance.Name.Length > 64)
+            throw new InvalidDataException("回收实例的元数据无效。");
+        instance.Launch?.Validate();
+    }
+    public GameInstance RestoreArchived(string entry, string archiveRoot = "trash")
+    {
+        if (archiveRoot is not ("trash" or "archived-instances")) throw new InvalidDataException("回收目录无效。");
+        var source = Storage.Child(Root, $"{archiveRoot}/{Storage.Id(entry)}");
+        var metadata = Storage.Child(source, "nscl-instance.json");
+        if (!File.Exists(metadata)) throw new InvalidDataException("回收实例缺少元数据。");
+        var instance = Storage.Read(metadata, () => new GameInstance());
+        ValidateArchived(instance, archiveRoot);
+        var target = Path.GetDirectoryName(Metadata(instance))!;
+        if (Directory.Exists(target) || File.Exists(target)) throw new IOException("同名实例目录已存在，请先处理目录冲突。");
+        foreach (var file in Storage.Files(source)) Storage.Child(source, Path.GetRelativePath(source, file).Replace('\\', '/'));
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        Directory.Move(source, target);
+        return instance;
     }
     public static async Task ExtractAsync(string zip, string destination, CancellationToken ct = default)
     {
@@ -199,4 +244,9 @@ public sealed class InstanceStore(string root)
             await input.CopyToAsync(output, ct);
         }
     }
+}
+
+public sealed record ArchivedInstance(string Entry, GameInstance Instance)
+{
+    public string ArchiveRoot { get; init; } = "trash";
 }

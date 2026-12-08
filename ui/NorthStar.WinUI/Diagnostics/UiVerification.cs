@@ -44,6 +44,28 @@ internal static class UiVerification
             App.Workspace.Reload();
             Check("offline identity persists", App.Workspace.SelectedAccount?.Source?.Id == Storage.OfflineUuid("VerifyPlayer"));
             using (var reloaded = new LauncherWorkspace(App.Workspace.Core.DataDirectory)) Check("workspace survives reload", reloaded.Accounts.Count == 1 && reloaded.Instances.List().Count == 2);
+            var recycle = new GameInstance { Id = "verification-recycle", Name = "验证回收实例", VersionId = "1.21.4" };
+            App.Workspace.Core.Instances.Save(recycle);
+            App.Workspace.Core.Instances.Archive(recycle);
+            window.Navigate("instances"); await Task.Delay(150);
+            var recoveryTask = ((InstancesPage)window.PageFrame.Content).ShowRestoreArchivedDialogAsync();
+            await Task.Delay(200);
+            var recoveryDialog = Ui.ActiveDialog ?? throw new InvalidOperationException("Recovery dialog did not open.");
+            var recoveryPicker = ((StackPanel)recoveryDialog.Content).Children.OfType<ComboBox>().Single();
+            Check("recovery dialog lists recycled instance metadata", recoveryPicker.Items.Count == 1 && recoveryPicker.SelectedItem.ToString()!.Contains("验证回收实例"));
+            recoveryDialog.Hide(); await recoveryTask;
+            Check("cancelling recovery retains recycled files", App.Workspace.Core.Instances.Archived().Count == 1);
+            App.Workspace.Core.Instances.RestoreArchived(App.Workspace.Core.Instances.Archived().Single().Entry);
+            App.Workspace.Reload();
+            Check("recovered instance returns to workspace", App.Workspace.Instances.Any(item => item.Id == recycle.Id));
+            var png = Path.Combine(AppContext.BaseDirectory, "Assets", "Steve.png");
+            var decoded = await Controls.PlayerPreview.DecodeAsync(png, false, default);
+            Check("skin PNG decodes into normalized pixels", decoded.Bgra.Length == 64 * 64 * 4);
+            var invalidSkin = Path.Combine(App.Workspace.Core.DataDirectory, "invalid-skin.png");
+            File.WriteAllBytes(invalidSkin, [137, 80, 78, 71, 13, 10, 26, 10]);
+            var invalidRejected = false;
+            try { await Controls.PlayerPreview.DecodeAsync(invalidSkin, false, default); } catch (Exception) { invalidRejected = true; }
+            Check("skin decoder rejects truncated PNG before saving", invalidRejected);
             window.ApplyTheme("Dark"); window.Navigate("instances"); await Task.Delay(150);
             var instances = (InstancesPage)window.PageFrame.Content;
             var query = (AutoSuggestBox)instances.FindName("Search"); query.Text = "Fabric"; await Task.Delay(500);

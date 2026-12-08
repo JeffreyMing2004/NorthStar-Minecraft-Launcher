@@ -6,7 +6,7 @@
   <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
    <AutoSuggestBox x:Name="Search" PlaceholderText="搜索名称、版本或加载器" TextChanged="SearchChanged" QueryIcon="Find" AutomationProperties.Name="搜索实例" />
    <ComboBox x:Name="GroupFilter" Grid.Column="1" SelectedIndex="0" SelectionChanged="GroupChanged" HorizontalAlignment="Stretch" AutomationProperties.Name="实例分组"><x:String>全部实例</x:String><x:String>已固定</x:String><x:String>日常游玩</x:String><x:String>整合包</x:String></ComboBox>
-   <Button Grid.Column="2" Content="迁入实例" Click="ImportInstance" />
+   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8"><Button Content="恢复回收实例" Click="RestoreArchivedInstance" /><Button Content="迁入实例" Click="ImportInstance" /></StackPanel>
    <Button Grid.Column="3" Content="＋ 新建实例" Style="{StaticResource BrandButtonStyle}" Padding="16,6" Click="NewInstance" />
   </Grid>
   <Grid Grid.Row="1" ColumnSpacing="20">

@@ -100,7 +100,12 @@ public sealed partial class AccountsPage : Page
                 var offlineDialog = Ui.Dialog("离线账号皮肤预览", Ui.Stack(offlinePath, offlineSlim, remove, Ui.Text("本地预览只影响启动器内展示，不会上传到服务器。", 12)), "保存");
                 if (await offlineDialog.ShowAsync() != ContentDialogResult.Primary) return;
                 if (remove.IsChecked == true) local.RemoveLocal(account);
-                else await local.SaveLocalAsync(account, offlinePath.Text.Trim(), offlineSlim.IsChecked == true);
+                else
+                {
+                    await Controls.PlayerPreview.DecodeAsync(offlinePath.Text.Trim(), offlineSlim.IsChecked == true, default);
+                    await local.SaveLocalAsync(account, offlinePath.Text.Trim(), offlineSlim.IsChecked == true);
+                }
+                Workspace.RefreshSkin();
                 return;
             }
             if (account.Kind != "microsoft") { await Ui.ExplainAsync("皮肤管理", "正版皮肤与披风管理需要 Microsoft 账号。"); return; }
@@ -114,6 +119,7 @@ public sealed partial class AccountsPage : Page
             if (!string.IsNullOrWhiteSpace(path.Text)) await Workspace.Core.Authentication.UploadSkinAsync(account, path.Text.Trim(), slim.IsChecked == true);
             if (cape.SelectedIndex == 1) await Workspace.Core.Authentication.SelectCapeAsync(account, null);
             if (cape.SelectedIndex > 1) await Workspace.Core.Authentication.SelectCapeAsync(account, capes[cape.SelectedIndex - 2].Id);
+            Workspace.RefreshSkin();
             await Ui.ExplainAsync("已应用", "皮肤与披风设置已提交到 Minecraft 服务。");
         }
         catch (Exception error) { await Ui.ExplainAsync("皮肤操作失败", error.Message); }
