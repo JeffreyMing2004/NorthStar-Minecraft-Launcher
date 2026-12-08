@@ -38,6 +38,20 @@ internal static class UiVerification
                     await CaptureAsync(window.LayoutRoot, outputDirectory, $"{theme.ToLowerInvariant()}-{route}.png");
                 }
             }
+            var initialGameDirectory = App.Workspace.Settings.GameDirectory;
+            var shortcutRoot = Path.Combine(App.Workspace.Core.DataDirectory, "shortcut game directory");
+            new InstanceStore(shortcutRoot).Save(new GameInstance { Id = "shortcut-verification", Name = "快捷启动目标", VersionId = "1.21.4" });
+            var shortcutLaunch = App.Workspace.LaunchShortcutAsync(new("shortcut-verification", shortcutRoot));
+            var identityDialog = await WaitForDialogAsync(shortcutLaunch);
+            Check("shortcut selects exact directory and instance before asking for missing identity", GameDirectories.Same(App.Workspace.Settings.GameDirectory, shortcutRoot) && App.Workspace.SelectedInstance?.Id == "shortcut-verification" && identityDialog.Title as string == "需要游戏身份");
+            identityDialog.Hide(); await shortcutLaunch;
+            Check("shortcut never fabricates an offline identity or launches without an account", App.Workspace.Accounts.Count == 0 && App.Workspace.Tasks.Count == 0);
+            Directory.CreateDirectory(initialGameDirectory);
+            var missingShortcutRejected = false;
+            try { await App.Workspace.LaunchShortcutAsync(new("missing-target", initialGameDirectory)); } catch (InvalidOperationException) { missingShortcutRejected = true; }
+            Check("missing shortcut target preserves active directory and selection", missingShortcutRejected && GameDirectories.Same(App.Workspace.Settings.GameDirectory, shortcutRoot) && App.Workspace.SelectedInstance?.Id == "shortcut-verification");
+            App.Workspace.SwitchGameDirectory(initialGameDirectory);
+            App.Workspace.Core.ForgetGameDirectory(shortcutRoot);
             App.Workspace.AddOffline("VerifyPlayer");
             App.Workspace.Core.Instances.Save(new GameInstance { Id = "verification-vanilla", Name = "验证原版实例", VersionId = "1.21.4", Pinned = true });
             App.Workspace.Core.Instances.Save(new GameInstance { Id = "verification-fabric", Name = "验证 Fabric 实例", VersionId = "fabric-loader-0.16.10-1.21.4", Loader = "Fabric", Group = "整合包" });
@@ -110,6 +124,16 @@ internal static class UiVerification
             await CaptureAsync(window.LayoutRoot, outputDirectory, "account-cape-preview.png");
             window.ApplyTheme("Dark"); window.Navigate("instances"); await Task.Delay(150);
             var instances = (InstancesPage)window.PageFrame.Content;
+            var shortcutDialogTask = instances.ShowShortcutDialogAsync();
+            var shortcutDialog = await WaitForDialogAsync(shortcutDialogTask);
+            var shortcutPanel = (StackPanel)shortcutDialog.Content;
+            var shortcutPath = shortcutPanel.Children.OfType<TextBox>().Single();
+            Check("shortcut dialog defaults to desktop lnk and identifies bound game root", shortcutPath.Text.EndsWith(".lnk") && shortcutPanel.Children.OfType<TextBlock>().Any(text => text.Text.Contains(App.Workspace.Settings.GameDirectory)));
+            var cancelledShortcut = Path.Combine(App.Workspace.Core.DataDirectory, "cancelled-shortcut.lnk");
+            shortcutPath.Text = cancelledShortcut;
+            await CaptureAsync(shortcutDialog, outputDirectory, "instance-shortcut-dialog.png");
+            shortcutDialog.Hide(); await shortcutDialogTask;
+            Check("cancelling shortcut dialog writes no file", !File.Exists(cancelledShortcut));
             var managedInstance = App.Workspace.SelectedInstance!.Source!;
             var managedGame = App.Workspace.Core.Instances.GameDirectory(managedInstance);
             Directory.CreateDirectory(Path.Combine(managedGame, "mods"));

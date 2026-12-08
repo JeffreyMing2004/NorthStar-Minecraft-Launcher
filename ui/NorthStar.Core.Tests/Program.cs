@@ -485,6 +485,7 @@ MigrationPreferencesTests.Register(Test, root);
 WorldBackupTests.Register(Test, root);
 AppearancePreferenceTests.Register(Test, root);
 ManagedContentTests.Register(Test, root);
+ShortcutTests.Register(Test, root);
 var failed = 0;
 foreach (var (name, action) in tests)
 {

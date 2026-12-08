@@ -43,6 +43,7 @@
       <Button Content="恢复备份" Click="RestoreBackup" HorizontalAlignment="Stretch" />
       <Button Content="导入 Rust 旧快照" Click="ImportLegacySnapshot" HorizontalAlignment="Stretch" />
       <Button Content="克隆实例" Click="CloneInstance" HorizontalAlignment="Stretch" />
+      <Button Content="创建快捷方式" Click="CreateShortcut" HorizontalAlignment="Stretch" />
       <Button Content="导出整合包" Click="ExportInstance" HorizontalAlignment="Stretch" />
       <Button Content="升级整合包" Click="UpgradePack" HorizontalAlignment="Stretch" />
       <Button Content="移入回收目录" Click="ArchiveInstance" HorizontalAlignment="Stretch" />

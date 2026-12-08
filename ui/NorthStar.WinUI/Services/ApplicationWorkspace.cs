@@ -130,6 +130,14 @@ public sealed class ApplicationWorkspace : ObservableModel
         await RunTaskAsync(job.Name, task.Detail, async (progress, ct) => await Core.InstallAsync(job.Version, job.Name, job.Loader, progress, ct, job.LoaderVersion, job.GameDirectory, job.Isolation), job);
     }
     public void RemoveTask(DownloadTaskModel task) { if (task.IsRunning) { task.Cancellation.Cancel(); return; } Tasks.Remove(task); SaveTasks(); }
+    public async Task LaunchShortcutAsync(ShortcutStartup startup)
+    {
+        var instance = startup.Resolve(); // Never fall back to whichever instance is currently selected.
+        SwitchGameDirectory(startup.GameDirectory!);
+        SelectedInstance = Instances.Single(item => item.Id == instance.Id);
+        App.MainWindow.Navigate("home");
+        await LaunchAsync();
+    }
     public async Task LaunchAsync()
     {
         if (SelectedInstance?.Source is not GameInstance instance) { await Views.Ui.ExplainAsync("尚未选择实例", "请先安装或导入一个游戏实例。"); return; }

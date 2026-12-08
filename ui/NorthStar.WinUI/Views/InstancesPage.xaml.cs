@@ -59,6 +59,22 @@ public sealed partial class InstancesPage : Page
         catch (Exception error) { await Ui.ExplainAsync("导入失败", error.Message); }
     }
     private async void LaunchInstance(object sender, RoutedEventArgs args) => await App.Workspace.LaunchAsync();
+    private async void CreateShortcut(object sender, RoutedEventArgs args)
+    {
+        try { await ShowShortcutDialogAsync(); }
+        catch (Exception error) { await Ui.ExplainAsync("创建快捷方式失败", error.Message); }
+    }
+    internal async Task ShowShortcutDialogAsync()
+    {
+        if (App.Workspace.SelectedInstance?.Source is not GameInstance source) return;
+        var root = App.Workspace.Settings.GameDirectory;
+        var path = new TextBox { Header = "快捷方式 .lnk 文件绝对路径", Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), source.Id + ".lnk") };
+        var dialog = Ui.Dialog("创建实例快捷方式", Ui.Stack(path, Ui.Text($"实例：{source.Name}\n游戏目录：{root}\n快捷方式使用启动器中选择的账号。已有同名文件不会覆盖。", 12)), "创建");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        App.Workspace.Core.RequireGameDirectory(root);
+        await InstanceShortcuts.CreateAsync(root, source.Id, Environment.ProcessPath ?? throw new IOException("无法定位启动器 EXE。"), path.Text.Trim());
+        await Ui.ExplainAsync("快捷方式已创建", path.Text.Trim());
+    }
     private async void StopInstance(object sender, RoutedEventArgs args)
     {
         var dialog = Ui.Dialog("结束游戏", Ui.Text("强制结束当前实例的 Java 进程？尚未保存的游戏进度可能丢失。"), "结束进程");
