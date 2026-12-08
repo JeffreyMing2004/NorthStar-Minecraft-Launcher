@@ -60,13 +60,21 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
     {
         var path = Storage.Child(Root, $"versions/{Storage.Id(id)}/{id}.json");
         if (!File.Exists(path)) return current;
-        var version = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path));
-        var names = version?["libraries"]?.AsArray().Select(n => n?["name"]?.GetValue<string>() ?? "").ToArray() ?? [];
-        if (names.Any(n => n.StartsWith("net.fabricmc:fabric-loader:"))) return "Fabric";
-        if (names.Any(n => n.StartsWith("org.quiltmc:quilt-loader:"))) return "Quilt";
-        if (names.Any(n => n.StartsWith("net.neoforged:"))) return "NeoForge";
-        if (names.Any(n => n.StartsWith("net.minecraftforge:forge:"))) return "Forge";
-        return current;
+        try
+        {
+            var version = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path));
+            var names = version?["libraries"]?.AsArray().Select(n => n?["name"]?.GetValue<string>() ?? "").ToArray() ?? [];
+            if (names.Any(n => n.StartsWith("net.fabricmc:fabric-loader:"))) return "Fabric";
+            if (names.Any(n => n.StartsWith("org.quiltmc:quilt-loader:"))) return "Quilt";
+            if (names.Any(n => n.StartsWith("net.neoforged:"))) return "NeoForge";
+            if (names.Any(n => n.StartsWith("net.minecraftforge:forge:"))) return "Forge";
+            return current;
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Keep damaged installations visible so the health report can explain the metadata failure.
+            return current;
+        }
     }
     public void Save(GameInstance instance)
     {

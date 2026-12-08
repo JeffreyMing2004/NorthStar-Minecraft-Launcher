@@ -14,14 +14,14 @@ public sealed class LauncherWorkspace : IDisposable
     public MultiplayerService Multiplayer { get; }
     public InstanceStore Instances => new(Settings.GameDirectory, Settings.BackupDirectory);
     private readonly SemaphoreSlim mutation = new(1, 1);
-    public LauncherWorkspace(string? dataDirectory = null, ICredentialVault? vault = null)
+    public LauncherWorkspace(string? dataDirectory = null, ICredentialVault? vault = null, HttpMessageHandler? downloadHandler = null)
     {
         DataDirectory = dataDirectory ?? Storage.DefaultDataDirectory;
         Settings = Storage.Read(Path.Combine(DataDirectory, "settings.json"), () => new LauncherSettings());
         Settings.GameDirectory = GameDirectories.Normalize(Settings.GameDirectory);
         Accounts = Storage.Read(Path.Combine(DataDirectory, "accounts.json"), () => new List<PlayerAccount>());
         LocalContentService.MigrateLegacyLocks(DataDirectory, Settings.GameDirectory);
-        Downloader = new(Settings);
+        Downloader = new(Settings, downloadHandler);
         Authentication = new(vault);
         Minecraft = new(Settings, Downloader);
         Content = new(Downloader, Settings);
@@ -100,6 +100,12 @@ public sealed class LauncherWorkspace : IDisposable
     public void RequireGameDirectory(string expected)
     {
         if (!GameDirectories.Same(expected, Settings.GameDirectory)) throw new InvalidOperationException("任务所属游戏目录与当前目录不同，请先切换回：" + expected);
+    }
+    internal async Task<T> MaintainAsync<T>(string expectedRoot, Func<Task<T>> action, CancellationToken ct)
+    {
+        await mutation.WaitAsync(ct);
+        try { RequireGameDirectory(expectedRoot); return await action(); }
+        finally { mutation.Release(); }
     }
     public PlayerAccount AddOffline(string name)
     {

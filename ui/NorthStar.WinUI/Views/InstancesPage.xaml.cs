@@ -59,6 +59,40 @@ public sealed partial class InstancesPage : Page
         catch (Exception error) { await Ui.ExplainAsync("导入失败", error.Message); }
     }
     private async void LaunchInstance(object sender, RoutedEventArgs args) => await App.Workspace.LaunchAsync();
+    private async void InspectHealth(object sender, RoutedEventArgs args) => await ShowHealthDialogAsync();
+    internal async Task ShowHealthDialogAsync()
+    {
+        try
+        {
+            void EnsureIdle()
+            {
+                if (App.Workspace.HasRunningGames || App.Workspace.Tasks.Any(task => task.IsRunning)) throw new InvalidOperationException("请退出游戏并等待当前任务结束后再检查或修复。");
+            }
+            EnsureIdle();
+            if (App.Workspace.SelectedInstance?.Source is not GameInstance source) return;
+            var root = App.Workspace.Settings.GameDirectory; var service = new InstanceHealthService(App.Workspace.Core);
+            InstanceHealthReport? report = null;
+            await App.Workspace.RunTaskAsync("健康检查 " + source.Name, source.VersionId, async (progress, ct) => report = await service.InspectAsync(source, progress, ct));
+            while (report is not null)
+            {
+                App.Workspace.Core.RequireGameDirectory(root); EnsureIdle();
+                var panel = Ui.Stack(Ui.Text(report.Passed ? "当前检查项均通过；仍需留意下方检查范围。" : "发现需要处理的项目，请按各项说明处理。"));
+                foreach (var check in report.Checks) panel.Children.Add(Ui.Text($"{(check.Passed ? "通过" : "未通过")} · {check.Title}\n{check.Detail}", 13));
+                foreach (var warning in report.Warnings.Take(50)) panel.Children.Add(Ui.Text("提示：" + warning, 12));
+                if (report.Warnings.Count > 50) panel.Children.Add(Ui.Text($"另有 {report.Warnings.Count - 50} 项提示；部分文件缺少哈希，只能检查存在性或大小。", 12));
+                var dialog = Ui.Dialog("实例健康报告：" + report.Name, new ScrollViewer { Content = panel, MaxHeight = 460 }, report.RepairPlan is null ? "" : "修复游戏文件");
+                dialog.CloseButtonText = "关闭";
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary || report.RepairPlan is not { } plan) return;
+                var confirm = Ui.Dialog("确认修复游戏文件", Ui.Text("将按当前版本配置从所选下载源补齐或替换缺失、损坏的客户端、库和资源文件，并重新生成原生库。修复可能影响使用同一版本的其他实例。存档、模组、账号与 Java 设置保持原状。完成后重新检查。"), "下载并修复");
+                if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+                App.Workspace.Core.RequireGameDirectory(root); EnsureIdle();
+                report = null;
+                await App.Workspace.RunTaskAsync("修复游戏文件 " + source.Name, source.VersionId, async (progress, ct) => report = await service.RepairAsync(plan, progress, ct));
+            }
+            App.MainWindow.Navigate("tasks");
+        }
+        catch (Exception error) { await Ui.ExplainAsync("健康检查失败", error.Message); }
+    }
     private async void CreateShortcut(object sender, RoutedEventArgs args)
     {
         try { await ShowShortcutDialogAsync(); }

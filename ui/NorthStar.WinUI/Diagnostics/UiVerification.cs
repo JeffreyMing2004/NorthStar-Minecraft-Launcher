@@ -93,6 +93,34 @@ internal static class UiVerification
             await CaptureAsync(deletionDialog, outputDirectory, "permanent-deletion-dialog.png");
             deletionDialog.Hide(); await deletionTask;
             Check("cancelling permanent deletion preserves metadata and creates no task", File.Exists(deletionMetadata) && App.Workspace.Tasks.Count == 0);
+            var healthTask = deletionPage.ShowHealthDialogAsync();
+            var healthDialog = await WaitForDialogAsync(healthTask);
+            var healthPanel = (StackPanel)((ScrollViewer)healthDialog.Content).Content;
+            Check("health report displays all six categories and metadata failures", healthPanel.Children.OfType<TextBlock>().Count(text => text.Text.StartsWith("通过 · ") || text.Text.StartsWith("未通过 · ")) == 6 && healthPanel.Children.OfType<TextBlock>().Any(text => text.Text.StartsWith("未通过 · 版本配置")));
+            Check("missing version metadata offers no unconfirmed repair", string.IsNullOrEmpty(healthDialog.PrimaryButtonText));
+            await CaptureAsync(healthDialog, outputDirectory, "instance-health-report.png");
+            healthDialog.Hide(); await healthTask;
+            Check("closing health report preserves instance and creates only an inspection task", File.Exists(deletionMetadata) && App.Workspace.Tasks.Count == 1 && App.Workspace.Tasks.Single().Name.StartsWith("健康检查 ") && App.Workspace.Tasks.Single().Status == "已完成");
+            App.Workspace.RemoveTask(App.Workspace.Tasks.Single());
+            var healthSource = App.Workspace.SelectedInstance!.Source!;
+            var originalHealthJava = healthSource.JavaPath;
+            healthSource.JavaPath = Path.Combine(App.Workspace.Core.DataDirectory, "missing-health-java.exe");
+            App.Workspace.Core.Instances.Save(healthSource);
+            var healthVersionPath = Storage.Child(App.Workspace.Settings.GameDirectory, $"versions/{healthSource.VersionId}/{healthSource.VersionId}.json");
+            Storage.Write(healthVersionPath, new System.Text.Json.Nodes.JsonObject
+            {
+                ["id"] = healthSource.VersionId, ["mainClass"] = "FixtureMain", ["javaVersion"] = new System.Text.Json.Nodes.JsonObject { ["majorVersion"] = 17 },
+                ["libraries"] = new System.Text.Json.Nodes.JsonArray(), ["downloads"] = new System.Text.Json.Nodes.JsonObject { ["client"] = new System.Text.Json.Nodes.JsonObject { ["url"] = "https://fixture.invalid/health-client", ["sha1"] = new string('a', 40), ["size"] = 3 } }
+            });
+            App.Workspace.Reload();
+            var repairableHealthTask = deletionPage.ShowHealthDialogAsync();
+            var repairableHealthDialog = await WaitForDialogAsync(repairableHealthTask);
+            Check("repairable health report offers explicit file repair", repairableHealthDialog.PrimaryButtonText == "修复游戏文件");
+            repairableHealthDialog.Hide(); await repairableHealthTask;
+            var healthJarPath = Path.Combine(Path.GetDirectoryName(healthVersionPath)!, healthSource.VersionId + ".jar");
+            Check("closing repairable health report downloads no missing client", !File.Exists(healthJarPath) && App.Workspace.Tasks.Single().Name.StartsWith("健康检查 "));
+            App.Workspace.RemoveTask(App.Workspace.Tasks.Single());
+            File.Delete(healthVersionPath); healthSource.JavaPath = originalHealthJava; App.Workspace.Core.Instances.Save(healthSource); App.Workspace.Reload();
             var png = Path.Combine(AppContext.BaseDirectory, "Assets", "Steve.png");
             var decoded = await Controls.PlayerPreview.DecodeAsync(png, false, default);
             Check("skin PNG decodes into normalized pixels", decoded.Bgra.Length == 64 * 64 * 4);
@@ -241,6 +269,10 @@ internal static class UiVerification
             var blockedDeletionDialog = await WaitForDialogAsync(blockedDeletion);
             Check("running task blocks permanent deletion before preview", blockedDeletionDialog.Title as string == "永久删除失败");
             blockedDeletionDialog.Hide(); await blockedDeletion;
+            var blockedHealth = deletionPage.ShowHealthDialogAsync();
+            var blockedHealthDialog = await WaitForDialogAsync(blockedHealth);
+            Check("running task prevents health inspection and repair", blockedHealthDialog.Title as string == "健康检查失败");
+            blockedHealthDialog.Hide(); await blockedHealth;
             var task = App.Workspace.Tasks.Single(); task.Cancellation.Cancel(); await runTask;
             Check("task cancellation terminates work", task.Status == "已取消" && !task.IsRunning);
             window.Navigate("tasks"); await Task.Delay(120);

@@ -9,7 +9,7 @@ public sealed record GameVersion(string Id, string Type, string Url, string Sha1
 public sealed record JavaRuntime(string Path, int Major);
 public sealed record LaunchIdentity(string Name, string Id, string AccessToken = "0", string UserType = "legacy", string Xuid = "", string ClientId = "");
 
-public sealed class MinecraftService(LauncherSettings settings, Downloader downloader)
+public sealed partial class MinecraftService(LauncherSettings settings, Downloader downloader)
 {
     public const string ManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
     private string Root => Path.GetFullPath(settings.GameDirectory);

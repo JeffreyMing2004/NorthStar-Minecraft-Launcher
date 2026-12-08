@@ -32,6 +32,7 @@
       <Border Height="1" Background="{ThemeResource OutlineBrush}" />
       <TextBlock x:Name="DetailInfo" TextWrapping="Wrap" FontSize="13" LineHeight="25" />
       <Button Content="查看实例内容" Click="OpenDetails" HorizontalAlignment="Stretch" />
+      <Button Content="实例健康检查" Click="InspectHealth" HorizontalAlignment="Stretch" />
       <Button Content="导入本地模组" Click="ImportMod" HorizontalAlignment="Stretch" />
       <Button Content="检查模组更新" Click="CheckModUpdates" HorizontalAlignment="Stretch" />
       <Button Content="检查受管模组兼容性" Click="CheckManagedContent" HorizontalAlignment="Stretch" />

@@ -90,7 +90,7 @@ public sealed class ApplicationWorkspace : ObservableModel
         var task = new DownloadTaskModel(name, detail) { Installation = installation };
         var gameDirectory = Settings.GameDirectory;
         Tasks.Add(task);
-        var progress = new Progress<DownloadProgress>(p => { task.Status = p.Stage; task.Progress = p.Total > 0 ? 100d * p.Completed / p.Total : 0; });
+        var progress = new Progress<DownloadProgress>(p => { if (!task.IsRunning) return; task.Status = p.Stage; task.Progress = p.Total > 0 ? 100d * p.Completed / p.Total : 0; });
         task.IsRunning = true;
         var acquired = false;
         try
