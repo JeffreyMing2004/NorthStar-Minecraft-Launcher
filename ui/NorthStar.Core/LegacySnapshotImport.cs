@@ -29,7 +29,7 @@ public sealed partial class InstanceStore
         var recovery = manifest["recovery"]?.GetValue<bool>() ?? false;
         var pinned = manifest["pinned"]?.GetValue<bool>() ?? false;
         if (automatic && (scope != "saves" || world is not null)) throw new InvalidDataException("旧自动备份范围无效。");
-        if ((manifest["extra_roots"]?.AsArray().Count ?? 0) > 0) throw new InvalidDataException("此旧快照含自定义附加根目录，当前转换不支持该范围，请保留并使用原版恢复。");
+        var extraRoots = ContentScopes.ValidateExtras(manifest["extra_roots"]?.AsArray().Select(value => value?.GetValue<string>() ?? throw new InvalidDataException("旧快照附加根目录无效。")), scope == "saves");
         var entries = manifest["entries"]?.AsArray() ?? throw new InvalidDataException("旧快照缺少文件清单。");
         if (entries.Count > 200000) throw new InvalidDataException("旧快照条目过多。");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -39,9 +39,10 @@ public sealed partial class InstanceStore
             ct.ThrowIfCancellationRequested();
             var relative = entry?["path"]?.GetValue<string>() ?? throw new InvalidDataException("旧快照条目缺少路径。");
             var path = Storage.Child(snapshotDirectory, "data/" + relative);
-            if (!seen.Add(relative) || !IsContent(relative) && !ContentDirectories.Contains(relative) || scope == "saves" && relative != "saves" && !relative.StartsWith("saves/", StringComparison.Ordinal)) throw new InvalidDataException("旧快照含重复或超出范围的路径。");
+            if (!seen.Add(relative) || !IsContent(relative, extraRoots) && !ContentDirectories.Contains(relative) || scope == "saves" && relative != "saves" && !relative.StartsWith("saves/", StringComparison.Ordinal)) throw new InvalidDataException("旧快照含重复或超出范围的路径。");
             if (world is not null && relative != "saves/" + world && !relative.StartsWith("saves/" + world + "/", StringComparison.Ordinal)) throw new InvalidDataException("旧快照含其他世界内容。");
             var size = entry!["size"]?.GetValue<long>() ?? -1; var hash = entry["hash"]?.GetValue<string>();
+            ValidateContentType(relative, hash is null);
             if (size < 0 || hash is not null && (hash.Length != 64 || !hash.All(Uri.IsHexDigit))) throw new InvalidDataException("旧快照大小或校验值无效。");
             if (hash is null) { if (size != 0 || !Directory.Exists(path)) throw new InvalidDataException("旧快照目录条目无效。"); }
             else if (!File.Exists(path)) throw new InvalidDataException("旧快照缺少文件。");
@@ -59,7 +60,7 @@ public sealed partial class InstanceStore
             using (var zip = ZipFile.Open(temporary, ZipArchiveMode.Create))
             {
                 using (var writer = new StreamWriter(zip.CreateEntry("_northstar/instance.json").Open())) await writer.WriteAsync(JsonSerializer.Serialize(original, Storage.Json));
-                using (var writer = new StreamWriter(zip.CreateEntry("_northstar/backup.json").Open())) await writer.WriteAsync(JsonSerializer.Serialize(new BackupRecord(Root, GameDirectory(instance), instance.Id, automatic, recovery, scope, world), Storage.Json));
+                using (var writer = new StreamWriter(zip.CreateEntry("_northstar/backup.json").Open())) await writer.WriteAsync(JsonSerializer.Serialize(new BackupRecord(Root, GameDirectory(instance), instance.Id, automatic, recovery, scope, world, extraRoots), Storage.Json));
                 foreach (var file in files)
                 {
                     ct.ThrowIfCancellationRequested();

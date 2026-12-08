@@ -182,15 +182,22 @@ public sealed partial class InstancesPage : Page
         if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "恢复操作需要游戏完全退出。"); return; }
         var backups = App.Workspace.Core.Instances.Snapshots(source);
         if (backups.Count == 0) { await Ui.ExplainAsync("暂无备份", "先创建一个实例备份。"); return; }
-        var picker = new ComboBox { Header = "恢复点", ItemsSource = backups.Select(snapshot => Path.GetFileName(snapshot.Path) + (snapshot.World is not null ? " · 世界 " + snapshot.World : snapshot.Automatic ? " · 自动存档" : snapshot.Recovery ? " · 恢复前快照" : " · 手动备份")).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var picker = new ComboBox { Header = "恢复点", ItemsSource = backups.Select(snapshot => Path.GetFileName(snapshot.Path) + (snapshot.World is not null ? " · 世界 " + snapshot.World : snapshot.Automatic ? " · 自动存档" : snapshot.Recovery ? " · 恢复前快照" : " · 手动备份") + (snapshot.ExtraRoots is { Count: > 0 } ? $" · 附加范围 {snapshot.ExtraRoots.Count} 项" : "")).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var extraScope = Ui.Text("", 12);
+        void UpdateExtraScope()
+        {
+            var roots = backups[picker.SelectedIndex].ExtraRoots;
+            extraScope.Text = roots is { Count: > 0 } ? "将同时恢复这些附加根目录或文件：\n" + string.Join("、", roots) : "此恢复点没有附加范围。";
+        }
+        UpdateExtraScope();
         var pinned = new CheckBox { Content = "固定所选备份（不参与自动清理）", IsChecked = backups[0].Pinned };
-        picker.SelectionChanged += (_, _) => { if (picker.SelectedIndex >= 0) pinned.IsChecked = App.Workspace.Core.Instances.Snapshots(source).First(snapshot => snapshot.Path == backups[picker.SelectedIndex].Path).Pinned; };
+        picker.SelectionChanged += (_, _) => { if (picker.SelectedIndex >= 0) { pinned.IsChecked = App.Workspace.Core.Instances.Snapshots(source).First(snapshot => snapshot.Path == backups[picker.SelectedIndex].Path).Pinned; UpdateExtraScope(); } };
         pinned.Click += (_, _) =>
         {
             try { App.Workspace.Core.Instances.SetBackupPinned(source, backups[picker.SelectedIndex].Path, pinned.IsChecked == true); }
             catch (Exception error) { pinned.IsChecked = !pinned.IsChecked; pinned.Content = "固定失败：" + error.Message; }
         };
-        var dialog = Ui.Dialog("恢复实例内容", Ui.Stack(picker, pinned, Ui.Text("固定状态立即保存。恢复前先创建完整快照；单世界备份仅替换指定世界，自动存档备份替换 saves，不改动模组、配置或版本。完整手动备份恢复实例内容。", 12)), "备份当前内容并恢复");
+        var dialog = Ui.Dialog("恢复实例内容", Ui.Stack(picker, pinned, extraScope, Ui.Text("固定状态立即保存。恢复前先创建完整快照；单世界备份仅替换指定世界，自动存档备份替换 saves，不改动模组、配置或版本。完整手动备份恢复实例内容及其附加范围。", 12)), "备份当前内容并恢复");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         await App.Workspace.RunTaskAsync("恢复 " + source.Name, Path.GetFileName(backups[picker.SelectedIndex].Path), async (_, ct) => await App.Workspace.Core.Instances.RestoreAsync(source, backups[picker.SelectedIndex].Path, ct));
     }
@@ -244,7 +251,7 @@ public sealed partial class InstancesPage : Page
         if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
         if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "退出后再导入快照。"); return; }
         var path = new TextBox { Header = "包含 snapshot.json 和 data 的 snapshot-* 目录绝对路径" };
-        var dialog = Ui.Dialog("导入 Rust 旧快照", Ui.Stack(path, Ui.Text("逐文件验证来源、大小与 SHA-256，转换为当前实例恢复点。原快照不修改；含自定义附加根目录的快照暂不支持。", 12)), "验证并转换");
+        var dialog = Ui.Dialog("导入 Rust 旧快照", Ui.Stack(path, Ui.Text("逐文件验证来源、大小与 SHA-256，转换为当前实例恢复点。支持清单声明的自定义附加根目录，恢复时会列出范围。原快照不修改；旧 .nscl/disabled 内部范围仍不支持。", 12)), "验证并转换");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         await App.Workspace.RunTaskAsync("导入旧快照", source.Name, async (_, ct) => await App.Workspace.Core.Instances.ImportLegacySnapshotAsync(source, path.Text.Trim(), ct));
     }

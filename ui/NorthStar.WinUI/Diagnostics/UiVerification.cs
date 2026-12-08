@@ -261,6 +261,7 @@ internal static class UiVerification
             Check("cancelling clone does not create an instance", App.Workspace.Core.Instances.List().Count == 3);
             var legacyImportTask = instances.ShowLegacySnapshotDialogAsync(); var legacyImportDialog = await WaitForDialogAsync(legacyImportTask);
             Check("legacy snapshot import requests an explicit snapshot directory", ((StackPanel)legacyImportDialog.Content).Children.OfType<TextBox>().Single().Header as string == "包含 snapshot.json 和 data 的 snapshot-* 目录绝对路径");
+            Check("legacy snapshot import explains declared custom root support", ((StackPanel)legacyImportDialog.Content).Children.OfType<TextBlock>().Any(text => text.Text.Contains("支持清单声明的自定义附加根目录")));
             legacyImportDialog.Hide(); await legacyImportTask;
             Check("cancelling legacy import starts no task", App.Workspace.Tasks.Count == 0);
             var automaticPath = await App.Workspace.Core.Instances.CreateAutomaticBackupAsync(backupInstance, new());
@@ -274,6 +275,14 @@ internal static class UiVerification
             var worldRestoreTask = instances.ShowBackupDialogAsync(); var worldRestoreDialog = await WaitForDialogAsync(worldRestoreTask);
             Check("world backup restore label identifies selected world", ((StackPanel)worldRestoreDialog.Content).Children.OfType<ComboBox>().Single().Items.Cast<string>().Any(label => label.Contains("世界 fixture")) && App.Workspace.Core.Instances.Snapshots(backupInstance).Any(snapshot => snapshot.Path == worldPath && snapshot.World == "fixture"));
             worldRestoreDialog.Hide(); await worldRestoreTask;
+            var customBackupFile = Path.Combine(App.Workspace.Core.Instances.GameDirectory(backupInstance), "ui-custom/config.txt"); Directory.CreateDirectory(Path.GetDirectoryName(customBackupFile)!); File.WriteAllText(customBackupFile, "custom-ui-content");
+            await App.Workspace.Core.Instances.BackupAsync(backupInstance, extraRoots: ["ui-custom"]);
+            var extraBackupTask = instances.ShowBackupDialogAsync(); var extraBackupDialog = await WaitForDialogAsync(extraBackupTask);
+            var extraBackupPanel = (StackPanel)extraBackupDialog.Content;
+            Check("backup picker identifies custom snapshot scope", extraBackupPanel.Children.OfType<ComboBox>().Single().SelectedItem.ToString()!.Contains("附加范围 1 项"));
+            Check("backup dialog names all custom roots before restoring", extraBackupPanel.Children.OfType<TextBlock>().Any(text => text.Text.Contains("将同时恢复这些附加根目录或文件") && text.Text.Contains("ui-custom")));
+            await CaptureAsync(extraBackupDialog, outputDirectory, "backup-extra-roots-dialog.png"); extraBackupDialog.Hide(); await extraBackupTask;
+            Check("cancelling custom scope restore preserves live content", File.ReadAllText(customBackupFile) == "custom-ui-content");
             window.Navigate("downloads"); await Task.Delay(120);
             App.Workspace.Settings.DefaultIsolation = "shared";
             var downloads = (DownloadsPage)window.PageFrame.Content;

@@ -95,7 +95,7 @@ internal static class WorldBackupTests
                 Check(store.Backups(instance).Count == 0 && File.Exists(Path.Combine(source, "snapshot.json")));
             }
         });
-        test("Rust full snapshot conversion retains directory entries and recovery flags while rejecting duplicates and extra roots", async () =>
+        test("Rust full snapshot conversion retains directory entries and recovery flags while rejecting duplicates and internal extra roots", async () =>
         {
             var store = new InstanceStore(Path.Combine(root, "rust-snapshot-full")); var instance = Instance(); store.Save(instance);
             var source = Path.Combine(root, "rust-full", "snapshot-full");
@@ -113,7 +113,7 @@ internal static class WorldBackupTests
             var badManifest = Path.Combine(badSource, "snapshot.json"); manifest["id"] = "snapshot-duplicate";
             manifest["entries"]!.AsArray().Add(manifest["entries"]![0]!.DeepClone()); Storage.Write(badManifest, manifest);
             await Reject<InvalidDataException>(() => store.ImportLegacySnapshotAsync(instance, badSource));
-            manifest["entries"]!.AsArray().RemoveAt(2); manifest["extra_roots"] = new System.Text.Json.Nodes.JsonArray("custom"); Storage.Write(badManifest, manifest);
+            manifest["entries"]!.AsArray().RemoveAt(2); manifest["extra_roots"] = new System.Text.Json.Nodes.JsonArray(".nscl"); Storage.Write(badManifest, manifest);
             await Reject<InvalidDataException>(() => store.ImportLegacySnapshotAsync(instance, badSource));
             Check(store.Backups(instance).Count == 1);
         });

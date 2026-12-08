@@ -1,0 +1,43 @@
+using System.Text.Json.Nodes;
+
+namespace NorthStar.Core;
+
+internal static class ContentScopes
+{
+    internal static readonly string[] ProtectedRoots = [".nscl", "_northstar", "logs", "crash-reports", "cache", "backups", "trash", "archived-instances", "instances", "versions", "libraries", "assets", "accounts.json", "settings.json", "nscl-accounts.json", "nscl-settings.json", "nscl-instance.json"];
+    internal static string[] ValidateExtras(IEnumerable<string>? roots, bool savesOnly = false)
+    {
+        var values = (roots ?? []).ToArray();
+        if (values.Length > 512 || savesOnly && values.Length > 0) throw new InvalidDataException("备份附加根目录数量或范围无效。");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in values)
+        {
+            if (string.IsNullOrWhiteSpace(root) || root.Contains('/') || root.Contains('\\') || ProtectedRoots.Contains(root, StringComparer.OrdinalIgnoreCase) || InstanceStore.ContentDirectories.Concat(InstanceStore.ContentFiles).Contains(root, StringComparer.OrdinalIgnoreCase) || !seen.Add(root)) throw new InvalidDataException("备份附加根目录无效、重复或属于内部目录。");
+            Storage.Child(Path.GetTempPath(), root);
+        }
+        return values.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    internal static string[] DiscoverExtras(string directory)
+    {
+        var paths = new List<string>();
+        var receipt = Storage.Child(directory, ".nscl-pack.json");
+        if (File.Exists(receipt)) paths.AddRange(Storage.Read<PackReceipt>(receipt, () => throw new InvalidDataException("整合包记录无效。")).Files.Keys);
+        var registry = Storage.Child(directory, ".nscl-content.json");
+        if (File.Exists(registry))
+        {
+            if (new FileInfo(registry).Length > 16 * 1024 * 1024) throw new InvalidDataException("整合包管理记录过大。");
+            var record = JsonNode.Parse(File.ReadAllText(registry));
+            if (record?["pack"]?["files"] is JsonArray files)
+                foreach (var file in files) paths.Add(file is JsonValue ? file.GetValue<string>() : file?["path"]?.GetValue<string>() ?? throw new InvalidDataException("整合包文件路径无效。"));
+        }
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+        {
+            Storage.Child(directory, path);
+            var first = path.Split('/')[0];
+            if (InstanceStore.ContentDirectories.Concat(InstanceStore.ContentFiles).Contains(first, StringComparer.OrdinalIgnoreCase)) continue;
+            roots.Add(first);
+        }
+        return ValidateExtras(roots);
+    }
+}

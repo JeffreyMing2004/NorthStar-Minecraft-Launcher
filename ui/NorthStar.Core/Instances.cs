@@ -93,7 +93,7 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("所选存档不存在，请刷新存档列表。");
         return BackupAsync(instance, ct, world: world);
     }
-    public async Task<string> BackupAsync(GameInstance instance, CancellationToken ct = default, bool automatic = false, bool recovery = false, string? world = null)
+    public async Task<string> BackupAsync(GameInstance instance, CancellationToken ct = default, bool automatic = false, bool recovery = false, string? world = null, IReadOnlyList<string>? extraRoots = null)
     {
         if (world is not null)
         {
@@ -103,8 +103,11 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         }
         var directory = GameDirectory(instance);
         if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("实例目录不存在。");
+        var extras = ContentScopes.ValidateExtras(extraRoots, automatic || world is not null);
+        if (!automatic && world is null) extras = ContentScopes.ValidateExtras(ContentScopes.DiscoverExtras(directory).Concat(extras).Distinct(StringComparer.OrdinalIgnoreCase));
+        var roots = world is not null ? new[] { "saves/" + world } : automatic ? new[] { "saves" } : ContentDirectories.Concat(ContentFiles).Concat(extras).ToArray();
         var backupRoot = BackupRoot(instance);
-        foreach (var contentRoot in ContentDirectories)
+        foreach (var contentRoot in roots)
         {
             var content = Path.GetFullPath(Path.Combine(directory, contentRoot)).TrimEnd(Path.DirectorySeparatorChar);
             if (backupRoot.Equals(content, StringComparison.OrdinalIgnoreCase) || backupRoot.StartsWith(content + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -119,23 +122,42 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
                 using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
                 var metadata = archive.CreateEntry("_northstar/instance.json");
                 using (var writer = new StreamWriter(metadata.Open())) writer.Write(System.Text.Json.JsonSerializer.Serialize(instance, Storage.Json));
-                var record = new BackupRecord(Root, Path.GetFullPath(directory), instance.Id, automatic, recovery, automatic || world is not null ? "saves" : "instance", world);
+                var record = new BackupRecord(Root, Path.GetFullPath(directory), instance.Id, automatic, recovery, automatic || world is not null ? "saves" : "instance", world, extras);
                 using (var writer = new StreamWriter(archive.CreateEntry("_northstar/backup.json").Open())) writer.Write(System.Text.Json.JsonSerializer.Serialize(record, Storage.Json));
-                var content = world is not null ? Storage.Files(Storage.Child(directory, "saves/" + world)) : automatic ? Storage.Files(Path.Combine(directory, "saves")) : ContentDirectories.SelectMany(name => Storage.Files(Path.Combine(directory, name))).Concat(ContentFiles.Select(name => Path.Combine(directory, name)).Where(File.Exists));
-                foreach (var file in content)
+                foreach (var (relative, isDirectory) in ContentEntries(directory, roots, ct))
                 {
                     ct.ThrowIfCancellationRequested();
-                    var relative = Path.GetRelativePath(directory, file).Replace('\\', '/');
-                    if (!IsContent(relative)) continue;
-                    Storage.Child(directory, relative);
-                    archive.CreateEntryFromFile(file, relative, CompressionLevel.Fastest);
+                    ValidateContentType(relative, isDirectory);
+                    if (isDirectory) archive.CreateEntry(relative + "/");
+                    else archive.CreateEntryFromFile(Storage.Child(directory, relative), relative, CompressionLevel.Fastest);
                 }
             }, ct);
             return path;
         }
         catch { if (File.Exists(path)) File.Delete(path); throw; }
     }
-    private static bool IsContent(string relative) => relative.Contains('/') ? ContentDirectories.Contains(relative.Split('/')[0], StringComparer.OrdinalIgnoreCase) : ContentFiles.Contains(relative, StringComparer.OrdinalIgnoreCase);
+    private static bool IsContent(string relative, IEnumerable<string>? extraRoots = null) => (relative.Contains('/') ? ContentDirectories.Contains(relative.Split('/')[0], StringComparer.OrdinalIgnoreCase) : ContentFiles.Contains(relative, StringComparer.OrdinalIgnoreCase)) || (extraRoots ?? []).Any(root => relative.Equals(root, StringComparison.OrdinalIgnoreCase) || relative.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
+    private static void ValidateContentType(string relative, bool isDirectory)
+    {
+        if (isDirectory && ContentFiles.Contains(relative, StringComparer.OrdinalIgnoreCase) || !isDirectory && ContentDirectories.Contains(relative, StringComparer.OrdinalIgnoreCase)) throw new InvalidDataException("备份内容的文件与目录类型不匹配。");
+    }
+    private static IEnumerable<(string Relative, bool Directory)> ContentEntries(string directory, IEnumerable<string> roots, CancellationToken ct)
+    {
+        var pending = new Stack<(string Relative, int Depth)>(roots.Select(root => (root, 0))); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (pending.TryPop(out var item))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (item.Depth > 64 || seen.Count >= 200000) throw new InvalidDataException("备份内容层级或条目数超过限制。");
+            if (!seen.Add(item.Relative)) continue;
+            var path = Storage.Child(directory, item.Relative);
+            if (System.IO.Directory.Exists(path))
+            {
+                yield return (item.Relative, true);
+                foreach (var child in System.IO.Directory.EnumerateFileSystemEntries(path)) pending.Push((item.Relative + "/" + Path.GetFileName(child), item.Depth + 1));
+            }
+            else if (File.Exists(path)) yield return (item.Relative, false);
+        }
+    }
     public IReadOnlyList<string> Backups(GameInstance instance)
     {
         var directory = BackupRoot(instance);
@@ -149,18 +171,20 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         var staging = Storage.Child(Root, ".nscl/restore/" + Guid.NewGuid().ToString("N"));
         await ExtractAsync(archive, staging, ct);
         if (record?.World is not null) Directory.CreateDirectory(Storage.Child(staging, "saves/" + record.World));
-        foreach (var path in Storage.Files(staging))
+        foreach (var (relative, isDirectory) in ContentEntries(staging, Directory.EnumerateFileSystemEntries(staging).Select(Path.GetFileName).Select(name => name!), ct))
         {
-            var relative = Path.GetRelativePath(staging, path).Replace('\\', '/');
             if (relative is "_northstar/instance.json" or "_northstar/backup.json") continue;
-            if (!IsContent(relative) || record?.Scope == "saves" && !relative.StartsWith("saves/", StringComparison.Ordinal)) throw new InvalidDataException("备份包含不允许恢复的文件。");
-            if (record?.World is not null && !relative.StartsWith("saves/" + record.World + "/", StringComparison.Ordinal)) throw new InvalidDataException("单世界备份包含其他世界或内容。");
+            if (relative == "_northstar" && isDirectory) continue;
+            ValidateContentType(relative, isDirectory);
+            var worldRoot = record?.World is null ? null : "saves/" + record.World;
+            if (!IsContent(relative, record?.ExtraRoots) && !(isDirectory && ContentDirectories.Contains(relative)) || record?.Scope == "saves" && relative != "saves" && !relative.StartsWith("saves/", StringComparison.Ordinal)) throw new InvalidDataException("备份包含不允许恢复的文件或目录。");
+            if (worldRoot is not null && !(relative == "saves" && isDirectory) && relative != worldRoot && !relative.StartsWith(worldRoot + "/", StringComparison.Ordinal)) throw new InvalidDataException("单世界备份包含其他世界或内容。");
         }
         var restoredMetadataPath = Path.Combine(staging, "_northstar", "instance.json");
         var restored = File.Exists(restoredMetadataPath) ? Storage.Read(restoredMetadataPath, () => instance) : instance;
         if (restored.Id != instance.Id) throw new InvalidDataException("备份不属于此实例。");
         Storage.Id(restored.VersionId);
-        await BackupAsync(instance, ct, recovery: true);
+        await BackupAsync(instance, ct, recovery: true, extraRoots: record?.ExtraRoots);
         var directory = GameDirectory(instance);
         var rollback = Storage.Child(Root, ".nscl/restore-rollback/" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(rollback);
@@ -170,12 +194,12 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         try
         {
             ct.ThrowIfCancellationRequested();
-            var roots = record?.World is not null ? new[] { "saves/" + record.World } : record?.Scope == "saves" ? new[] { "saves" } : ContentDirectories.Concat(ContentFiles);
+            var roots = record?.World is not null ? new[] { "saves/" + record.World } : record?.Scope == "saves" ? new[] { "saves" } : ContentDirectories.Concat(ContentFiles).Concat(record?.ExtraRoots ?? []);
             foreach (var name in roots)
             {
                 var target = Storage.Child(directory, name);
                 if (Directory.Exists(target)) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(rollback, name))!); Directory.Move(target, Path.Combine(rollback, name)); moved.Add(name); }
-                else if (File.Exists(target)) { File.Move(target, Path.Combine(rollback, name)); moved.Add(name); }
+                else if (File.Exists(target)) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(rollback, name))!); File.Move(target, Path.Combine(rollback, name)); moved.Add(name); }
                 var source = Path.Combine(staging, name);
                 if (Directory.Exists(source)) { Directory.CreateDirectory(Path.GetDirectoryName(target)!); Directory.Move(source, target); installed.Add(name); }
                 else if (File.Exists(source)) { File.Move(source, target); installed.Add(name); }
@@ -209,6 +233,7 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         var instance = new GameInstance { Name = name, VersionId = source.VersionId, Loader = source.Loader, Group = source.Group, JavaPath = source.JavaPath, Memory = source.Memory, Launch = source.Launch is null ? null : System.Text.Json.JsonSerializer.Deserialize<LaunchOptions>(System.Text.Json.JsonSerializer.Serialize(source.Launch, Storage.Json), Storage.Json) };
         var staging = Storage.Child(Root, ".nscl/clone/" + Guid.NewGuid().ToString("N"));
         await ExtractAsync(backup, staging, ct);
+        var backupRecord = ReadBackupRecord(source, backup);
         var destination = GameDirectory(instance);
         // Copy only approved content into a new directory. Do not delete excluded source content.
         var selectedDirectories = ContentDirectories.Where(name => (name != "saves" || options.Saves) && (name != "screenshots" || options.Screenshots));
@@ -216,7 +241,7 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         ct.ThrowIfCancellationRequested();
         var prepared = Storage.Child(Root, ".nscl/clone-ready/" + instance.Id);
         Directory.CreateDirectory(prepared);
-        foreach (var entry in selectedDirectories.Concat(selectedFiles))
+        foreach (var entry in selectedDirectories.Concat(selectedFiles).Concat(backupRecord?.ExtraRoots ?? []))
         {
             ct.ThrowIfCancellationRequested();
             var path = Storage.Child(staging, entry); var target = Storage.Child(prepared, entry);
@@ -285,20 +310,28 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
     {
         using var archive = ZipFile.OpenRead(zip);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
         foreach (var entry in archive.Entries)
         {
-            if (entry.FullName.EndsWith('/')) continue;
-            var path = Storage.Child(destination, entry.FullName);
+            ct.ThrowIfCancellationRequested();
+            var isDirectory = entry.FullName.EndsWith('/');
+            var path = Storage.Child(destination, isDirectory ? entry.FullName[..^1] : entry.FullName);
             if (!seen.Add(path) || (entry.ExternalAttributes >> 16 & 0xF000) == 0xA000) throw new InvalidDataException("压缩包包含重复路径或链接。");
+            if (isDirectory && entry.Length != 0) throw new InvalidDataException("压缩包目录条目包含数据。");
+            if (!isDirectory) files.Add(path);
             total = checked(total + entry.Length);
             if (total > 32L * 1024 * 1024 * 1024) throw new InvalidDataException("压缩包超出解压大小限制。");
             if (File.Exists(path)) throw new IOException("目标文件已存在，解压已停止。");
+            if (!isDirectory && Directory.Exists(path)) throw new IOException("目标被同名目录占用，解压已停止。");
         }
+        foreach (var path in seen)
+            for (var parent = Path.GetDirectoryName(path); parent is not null; parent = Path.GetDirectoryName(parent))
+                if (files.Contains(parent)) throw new InvalidDataException("压缩包文件与子目录路径冲突。");
         foreach (var entry in archive.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            if (entry.FullName.EndsWith('/')) continue;
+            if (entry.FullName.EndsWith('/')) { Directory.CreateDirectory(Storage.Child(destination, entry.FullName[..^1])); continue; }
             var path = Storage.Child(destination, entry.FullName);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             await using var input = entry.Open();
