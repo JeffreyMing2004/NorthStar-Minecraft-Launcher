@@ -91,13 +91,13 @@ public sealed partial class AccountsPage : Page
         if (Workspace.SelectedAccount?.Source is not PlayerAccount account) return;
         try
         {
-            var local = new SkinService(Workspace.Core.Authentication, Workspace.Core.DataDirectory);
+            using var local = new SkinService(Workspace.Core.Authentication, Workspace.Core.DataDirectory);
             if (account.Kind == "offline")
             {
                 var offlinePath = new TextBox { Header = "皮肤 PNG 文件绝对路径" };
                 var offlineSlim = new CheckBox { Content = "纤细手臂（Alex）" };
                 var remove = new CheckBox { Content = "移除已保存的本地预览皮肤" };
-                var offlineDialog = Ui.Dialog("离线账号皮肤预览", Ui.Stack(offlinePath, offlineSlim, remove, Ui.Text("本地预览只影响启动器内展示，不会上传到服务器。", 12)), "保存");
+                var offlineDialog = Ui.Dialog("离线账号皮肤预览", Ui.Stack(offlinePath, offlineSlim, remove, Ui.Text("本地预览只影响启动器内展示。LittleSkin 皮肤和披风按玩家名读取；本地皮肤覆盖不会隐藏披风。", 12)), "保存");
                 if (await offlineDialog.ShowAsync() != ContentDialogResult.Primary) return;
                 if (remove.IsChecked == true) local.RemoveLocal(account);
                 else

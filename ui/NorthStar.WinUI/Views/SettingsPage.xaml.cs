@@ -20,6 +20,7 @@ public sealed partial class SettingsPage : Page
         CustomSource.Text = settings.CustomSource;
         ThreadsSlider.Value = Math.Clamp(settings.DownloadThreads, 1, 16);
         AutomaticBackup.IsOn = settings.AutomaticBackup;
+        LittleSkinSkins.IsOn = settings.LittleSkinSkins;
         _loading = false;
     }
     private void ThemeChanged(object sender, SelectionChangedEventArgs args)
@@ -48,13 +49,14 @@ public sealed partial class SettingsPage : Page
         settings.GameDirectory = GameDirectory.Text.Trim(); settings.SourceIndex = DownloadSource.SelectedIndex; settings.CustomSource = CustomSource.Text.Trim();
         settings.DownloadThreads = ThreadsSlider.Value; settings.ReducedMotion = ReducedMotion.IsOn;
         settings.AutomaticBackup = AutomaticBackup.IsOn;
-        try { App.Workspace.SaveSettings(); SaveNotice.IsOpen = true; }
+        settings.LittleSkinSkins = LittleSkinSkins.IsOn;
+        try { App.Workspace.SaveSettings(); App.Workspace.RefreshSkin(); SaveNotice.IsOpen = true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { await Ui.ExplainAsync("无法保存设置", error.Message); }
     }
     private async void ImportLegacy(object sender, RoutedEventArgs args)
     {
         var path = new TextBox { Header = "包含 nscl-settings.json 的旧版数据目录" };
-        var dialog = Ui.Dialog("导入旧版配置", Ui.Stack(path, Ui.Text("导入游戏目录和账号资料，现有新配置先备份。Microsoft 和外置账号请重新登录，旧系统凭据不做自动复制。", 12)), "导入");
+        var dialog = Ui.Dialog("导入旧版配置", Ui.Stack(path, Ui.Text("导入游戏目录、账号资料及离线皮肤与披风缓存，保留已有本地预览。现有新配置先备份，Microsoft 和外置账号请重新登录。", 12)), "导入");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         try { NorthStar.Core.LegacyImport.Import(App.Workspace.Core, path.Text.Trim()); App.Workspace.Reload(); App.MainWindow.Navigate("home"); }
         catch (Exception error) { await Ui.ExplainAsync("导入失败", error.Message); }

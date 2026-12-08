@@ -12,7 +12,7 @@
    </Border>
    <Border Style="{StaticResource CardStyle}"><Grid ColumnSpacing="28"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /></Grid.ColumnDefinitions>
     <StackPanel Spacing="16" VerticalAlignment="Center"><TextBlock x:Name="SelectedName" FontSize="25" FontWeight="SemiBold" /><TextBlock x:Name="SelectedDescription" Style="{StaticResource MutedTextStyle}" /><TextBlock Text="皮肤与披风" Style="{StaticResource SectionTitleStyle}" Margin="0,8,0,0" /><TextBlock Text="在一个地方管理你的游戏形象。登录正版账号后可上传皮肤和选择已拥有的披风。" Style="{StaticResource MutedTextStyle}" MaxWidth="520" HorizontalAlignment="Left" /><Button Content="管理皮肤与披风" Click="ManageSkin" HorizontalAlignment="Left" /><Button Content="移除账号" Click="RemoveAccount" HorizontalAlignment="Left" /></StackPanel>
-    <controls:PlayerPreview Grid.Column="1" Height="235" Width="150" />
+    <controls:PlayerPreview x:Name="AccountPreview" Grid.Column="1" Height="235" Width="150" />
    </Grid></Border>
    <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="账号凭据" Message="登录凭据保存在 Windows 凭据管理器，离线身份不使用登录令牌。" />
   </StackPanel>

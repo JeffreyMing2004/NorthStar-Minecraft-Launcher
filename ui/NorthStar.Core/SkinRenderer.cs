@@ -3,6 +3,7 @@ using System.Numerics;
 namespace NorthStar.Core;
 
 public sealed record SkinTexture(byte[] Bgra, bool Slim = false);
+public sealed record CapeTexture(byte[] Bgra);
 
 public static class SkinRenderer
 {
@@ -25,9 +26,19 @@ public static class SkinRenderer
             for (var row = y; row < y + h; row++) for (var col = x; col < x + w; col++) normalized[(row * 64 + col) * 4 + 3] = 255;
         return new(normalized, slim);
     }
-    public static byte[] Render(SkinTexture skin, float yaw, float pitch, int width = 320, int height = 380)
+    public static CapeTexture NormalizeCape(byte[] pixels, int width, int height)
+    {
+        if (width is < 64 or > 1024 || width % 64 != 0 || height * 2 != width || pixels.Length != width * height * 4) throw new InvalidDataException("披风预览尺寸无效。");
+        var normalized = new byte[64 * 32 * 4]; var scale = width / 64;
+        for (var y = 0; y < 32; y++) for (var x = 0; x < 64; x++)
+            Array.Copy(pixels, ((y * scale) * width + x * scale) * 4, normalized, (y * 64 + x) * 4, 4);
+        return new(normalized);
+    }
+    public static byte[] Render(SkinTexture skin, float yaw, float pitch, int width = 320, int height = 380, CapeTexture? cape = null)
     {
         if (width is < 16 or > 2048 || height is < 16 or > 2048) throw new ArgumentOutOfRangeException(nameof(width));
+        if (skin.Bgra.Length != 64 * 64 * 4 || cape is not null && cape.Bgra.Length != 64 * 32 * 4) throw new InvalidDataException("纹理像素数量无效。");
+        var texturePixels = skin.Bgra; var textureHeight = 64;
         var output = new byte[width * height * 4];
         var depth = Enumerable.Repeat(float.NegativeInfinity, width * height).ToArray();
         var rotation = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateRotationX(pitch);
@@ -57,11 +68,11 @@ public static class SkinRenderer
                 var pixel = y * width + x;
                 if (z <= depth[pixel]) continue;
                 var uv = u * uv0 + v * uv1 + w * uv2;
-                var tx = Math.Clamp((int)uv.X, 0, 63); var ty = Math.Clamp((int)uv.Y, 0, 63);
+                var tx = Math.Clamp((int)uv.X, 0, 63); var ty = Math.Clamp((int)uv.Y, 0, textureHeight - 1);
                 var source = (ty * 64 + tx) * 4;
-                if (skin.Bgra[source + 3] < 128) continue;
+                if (texturePixels[source + 3] < 128) continue;
                 depth[pixel] = z;
-                for (var channel = 0; channel < 3; channel++) output[pixel * 4 + channel] = (byte)(skin.Bgra[source + channel] * shade);
+                for (var channel = 0; channel < 3; channel++) output[pixel * 4 + channel] = (byte)(texturePixels[source + channel] * shade);
                 output[pixel * 4 + 3] = 255;
             }
         }
@@ -89,6 +100,11 @@ public static class SkinRenderer
         Cube(0, 24, 0, 8, 8, 8, 32, 0, .5f); Cube(0, 12, 0, 8, 12, 4, 16, 32, .25f);
         Cube(-4 - armWidth / 2f, 12, 0, armWidth, 12, 4, 40, 32, .25f); Cube(4 + armWidth / 2f, 12, 0, armWidth, 12, 4, 48, 48, .25f);
         Cube(-2, 0, 0, 4, 12, 4, 0, 32, .25f); Cube(2, 0, 0, 4, 12, 4, 0, 48, .25f);
+        if (cape is not null)
+        {
+            texturePixels = cape.Bgra; textureHeight = 32;
+            Cube(0, 8, -2.8f, 10, 16, 1, 0, 0);
+        }
         return output;
     }
 }

@@ -420,7 +420,7 @@ Test("offline local skin previews are persisted with model metadata and removabl
     var source = PathFor("skin.png"); File.Copy(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "assets", "steve.png"), source, true);
     var account = new PlayerAccount { Id = Storage.OfflineUuid("Steve"), Name = "Steve", Kind = "offline" };
     using var authentication = new AccountService(new DenyVault());
-    var skins = new SkinService(authentication, PathFor("skin-data"));
+    using var skins = new SkinService(authentication, PathFor("skin-data"));
     var saved = await skins.SaveLocalAsync(account, source, true);
     Assert(saved.Slim && File.Exists(saved.Path));
     Assert((await skins.GetAsync(account))?.Slim == true);
@@ -478,6 +478,7 @@ Test("launch starts Java with exact argument boundaries and redacts session toke
     Assert(logs.All(line => !line.Contains("test-only-session-token")) && logs.Any(line => line.Contains("[redacted]")));
 });
 
+AppearanceTests.Register(Test, root);
 var failed = 0;
 foreach (var (name, action) in tests)
 {

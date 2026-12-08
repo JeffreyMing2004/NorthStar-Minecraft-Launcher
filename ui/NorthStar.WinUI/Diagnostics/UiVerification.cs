@@ -66,6 +66,23 @@ internal static class UiVerification
             var invalidRejected = false;
             try { await Controls.PlayerPreview.DecodeAsync(invalidSkin, false, default); } catch (Exception) { invalidRejected = true; }
             Check("skin decoder rejects truncated PNG before saving", invalidRejected);
+            var capePath = Path.Combine(App.Workspace.Core.DataDirectory, "verification-cape.png");
+            var capePixels = new byte[128 * 64 * 4];
+            for (var i = 0; i < capePixels.Length; i += 4) { capePixels[i + 2] = 230; capePixels[i + 3] = 255; }
+            using (var capeFile = File.Open(capePath, FileMode.Create, FileAccess.ReadWrite))
+            using (var capeStream = capeFile.AsRandomAccessStream())
+            {
+                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, capeStream);
+                encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, 128, 64, 96, 96, capePixels);
+                await encoder.FlushAsync();
+            }
+            var decodedCape = await Controls.PlayerPreview.DecodeCapeAsync(capePath, default);
+            Check("scaled cape PNG decodes into 64x32 preview atlas", decodedCape.Bgra.Length == 64 * 32 * 4 && decodedCape.Bgra[2] == 230);
+            window.Navigate("accounts"); await Task.Delay(150);
+            var preview = (Controls.PlayerPreview)((AccountsPage)window.PageFrame.Content).FindName("AccountPreview");
+            await preview.ApplyAppearanceAsync(new(new(png, false), capePath), default);
+            Check("account preview accepts combined skin and cape", preview.ActualHeight > 0);
+            await CaptureAsync(window.LayoutRoot, outputDirectory, "account-cape-preview.png");
             window.ApplyTheme("Dark"); window.Navigate("instances"); await Task.Delay(150);
             var instances = (InstancesPage)window.PageFrame.Content;
             var query = (AutoSuggestBox)instances.FindName("Search"); query.Text = "Fabric"; await Task.Delay(500);
@@ -96,6 +113,7 @@ internal static class UiVerification
             await CaptureAsync(window.LayoutRoot, outputDirectory, "tasks-cancelled.png");
             window.Navigate("settings"); await Task.Delay(120);
             var settings = (SettingsPage)window.PageFrame.Content;
+            Check("LittleSkin lookup switch follows saved preference", ((ToggleSwitch)settings.FindName("LittleSkinSkins")).IsOn == App.Workspace.Settings.LittleSkinSkins);
             ((ToggleSwitch)settings.FindName("AutoMemory")).IsOn = false;
             Check("manual memory enables input", ((Slider)settings.FindName("MemorySlider")).IsEnabled);
             ((ToggleSwitch)settings.FindName("AutoJava")).IsOn = false;

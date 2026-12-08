@@ -7,10 +7,15 @@ public static class LegacyImport
 {
     public static void Import(LauncherWorkspace workspace, string directory)
     {
+        directory = Path.GetFullPath(directory);
         var settingsPath = Path.Combine(Path.GetFullPath(directory), "nscl-settings.json");
         if (!File.Exists(settingsPath) && Directory.Exists(Path.Combine(directory, "NSCL"))) { directory = Path.Combine(directory, "NSCL"); settingsPath = Path.Combine(directory, "nscl-settings.json"); }
         if (!File.Exists(settingsPath)) throw new FileNotFoundException("未找到旧版 nscl-settings.json。");
         var legacy = JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
+        var accountsPath = Path.Combine(directory, "nscl-accounts.json");
+        var legacyAccounts = File.Exists(accountsPath) ? JsonNode.Parse(File.ReadAllText(accountsPath))!.AsObject() : new JsonObject();
+        // Validate all legacy appearance files before changing settings, accounts or caches.
+        var appearanceFiles = LegacyAppearanceImport.Prepare(directory, workspace.DataDirectory, legacyAccounts["accounts"]?.AsArray() ?? []);
         var backup = Path.Combine(workspace.DataDirectory, "migration-backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(backup);
         foreach (var name in new[] { "settings.json", "accounts.json" }) if (File.Exists(Path.Combine(workspace.DataDirectory, name))) File.Copy(Path.Combine(workspace.DataDirectory, name), Path.Combine(backup, name));
@@ -29,10 +34,10 @@ public static class LegacyImport
         settings.CustomSource = legacy["source"]?["custom_base"]?.GetValue<string>() ?? "";
         settings.MicrosoftClientId = legacy["microsoft_client_id"]?.GetValue<string>() ?? settings.MicrosoftClientId;
         settings.SelectedInstance = legacy["selected_instance"]?.GetValue<string>();
-        var accountsPath = Path.Combine(directory, "nscl-accounts.json");
+        settings.LittleSkinSkins = legacy["littleskin_skins"]?.GetValue<bool>() ?? true;
         if (File.Exists(accountsPath))
         {
-            var accounts = JsonNode.Parse(File.ReadAllText(accountsPath))!.AsObject();
+            var accounts = legacyAccounts;
             foreach (var item in accounts["accounts"]?.AsArray() ?? [])
             {
                 var kind = item!["kind"]?.GetValue<string>() ?? "microsoft";
@@ -43,6 +48,9 @@ public static class LegacyImport
             }
             settings.SelectedAccount = accounts["selected"]?.GetValue<string>();
         }
+        using var appearanceTransaction = new LegacyAppearanceImport.Transaction();
+        appearanceTransaction.Write(appearanceFiles);
         workspace.Save();
+        appearanceTransaction.Complete();
     }
 }
