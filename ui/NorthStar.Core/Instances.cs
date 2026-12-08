@@ -22,7 +22,7 @@ public sealed class GameInstance
 
 public sealed partial class InstanceStore(string root, string? backupDirectory = null)
 {
-    public static readonly string[] ContentDirectories = ["mods", "config", "defaultconfigs", "kubejs", "scripts", "resourcepacks", "shaderpacks", "resources", "patchouli_books", "global_packs", "saves", "screenshots"];
+    public static readonly string[] ContentDirectories = ["mods", "config", "defaultconfigs", "kubejs", "scripts", "resourcepacks", "shaderpacks", "resources", "patchouli_books", "global_packs", "saves", "screenshots", ContentScopes.DisabledRoot];
     public static readonly string[] ContentFiles = ["options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "servers.dat_old", "icon.png", "pack.png", ".nscl-content.json", ".nscl-pack.json"];
     public string Root { get; } = Path.GetFullPath(root);
     public string Metadata(GameInstance instance) => Storage.Child(Root, $"instances/{Storage.Id(instance.Id)}/nscl-instance.json");
@@ -122,7 +122,7 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
                 using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
                 var metadata = archive.CreateEntry("_northstar/instance.json");
                 using (var writer = new StreamWriter(metadata.Open())) writer.Write(System.Text.Json.JsonSerializer.Serialize(instance, Storage.Json));
-                var record = new BackupRecord(Root, Path.GetFullPath(directory), instance.Id, automatic, recovery, automatic || world is not null ? "saves" : "instance", world, extras);
+                var record = new BackupRecord(Root, Path.GetFullPath(directory), instance.Id, automatic, recovery, automatic || world is not null ? "saves" : "instance", world, extras, !automatic && world is null);
                 using (var writer = new StreamWriter(archive.CreateEntry("_northstar/backup.json").Open())) writer.Write(System.Text.Json.JsonSerializer.Serialize(record, Storage.Json));
                 foreach (var (relative, isDirectory) in ContentEntries(directory, roots, ct))
                 {
@@ -136,9 +136,10 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         }
         catch { if (File.Exists(path)) File.Delete(path); throw; }
     }
-    private static bool IsContent(string relative, IEnumerable<string>? extraRoots = null) => (relative.Contains('/') ? ContentDirectories.Contains(relative.Split('/')[0], StringComparer.OrdinalIgnoreCase) : ContentFiles.Contains(relative, StringComparer.OrdinalIgnoreCase)) || (extraRoots ?? []).Any(root => relative.Equals(root, StringComparison.OrdinalIgnoreCase) || relative.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
+    private static bool IsContent(string relative, IEnumerable<string>? extraRoots = null) => ContentDirectories.Any(root => relative.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase)) || ContentFiles.Contains(relative, StringComparer.OrdinalIgnoreCase) || (extraRoots ?? []).Any(root => relative.Equals(root, StringComparison.OrdinalIgnoreCase) || relative.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
     private static void ValidateContentType(string relative, bool isDirectory)
     {
+        ContentScopes.ValidateDisabledEntry(relative, isDirectory);
         if (isDirectory && ContentFiles.Contains(relative, StringComparer.OrdinalIgnoreCase) || !isDirectory && ContentDirectories.Contains(relative, StringComparer.OrdinalIgnoreCase)) throw new InvalidDataException("备份内容的文件与目录类型不匹配。");
     }
     private static IEnumerable<(string Relative, bool Directory)> ContentEntries(string directory, IEnumerable<string> roots, CancellationToken ct)
@@ -175,7 +176,9 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         {
             if (relative is "_northstar/instance.json" or "_northstar/backup.json") continue;
             if (relative == "_northstar" && isDirectory) continue;
+            if (relative == ".nscl" && isDirectory && record?.DisabledContent == true) continue;
             ValidateContentType(relative, isDirectory);
+            if (ContentScopes.IsDisabledPath(relative) && record?.DisabledContent != true) throw new InvalidDataException("此备份未声明禁用资源范围。");
             var worldRoot = record?.World is null ? null : "saves/" + record.World;
             if (!IsContent(relative, record?.ExtraRoots) && !(isDirectory && ContentDirectories.Contains(relative)) || record?.Scope == "saves" && relative != "saves" && !relative.StartsWith("saves/", StringComparison.Ordinal)) throw new InvalidDataException("备份包含不允许恢复的文件或目录。");
             if (worldRoot is not null && !(relative == "saves" && isDirectory) && relative != worldRoot && !relative.StartsWith(worldRoot + "/", StringComparison.Ordinal)) throw new InvalidDataException("单世界备份包含其他世界或内容。");
@@ -194,7 +197,7 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         try
         {
             ct.ThrowIfCancellationRequested();
-            var roots = record?.World is not null ? new[] { "saves/" + record.World } : record?.Scope == "saves" ? new[] { "saves" } : ContentDirectories.Concat(ContentFiles).Concat(record?.ExtraRoots ?? []);
+            var roots = record?.World is not null ? new[] { "saves/" + record.World } : record?.Scope == "saves" ? new[] { "saves" } : ContentDirectories.Where(root => root != ContentScopes.DisabledRoot || record?.DisabledContent == true).Concat(ContentFiles).Concat(record?.ExtraRoots ?? []);
             foreach (var name in roots)
             {
                 var target = Storage.Child(directory, name);
@@ -245,11 +248,23 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         {
             ct.ThrowIfCancellationRequested();
             var path = Storage.Child(staging, entry); var target = Storage.Child(prepared, entry);
+            if (Directory.Exists(path) || File.Exists(path)) Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             if (Directory.Exists(path)) Directory.Move(path, target); else if (File.Exists(path)) File.Move(path, target);
         }
         Storage.Write(Path.Combine(prepared, "nscl-instance.json"), instance);
         ct.ThrowIfCancellationRequested(); Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        Directory.Move(prepared, destination);
+        for (var attempt = 0; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            Storage.Child(Root, Path.GetRelativePath(Root, prepared).Replace('\\', '/'));
+            Storage.Child(Root, Path.GetRelativePath(Root, destination).Replace('\\', '/'));
+            try { Directory.Move(prepared, destination); break; }
+            catch (IOException error) when (attempt < 4 && (error.HResult & 0xffff) is 5 or 32 or 33 && Directory.Exists(prepared) && !Directory.Exists(destination) && !File.Exists(destination))
+            {
+                // Indexers and scanners can briefly hold the freshly written directory on Windows.
+                await Task.Delay(50 * (1 << attempt), ct);
+            }
+        }
         return instance;
     }
     public string Archive(GameInstance instance)

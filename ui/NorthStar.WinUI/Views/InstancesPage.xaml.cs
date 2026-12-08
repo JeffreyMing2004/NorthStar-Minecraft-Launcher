@@ -188,6 +188,7 @@ public sealed partial class InstancesPage : Page
         {
             var roots = backups[picker.SelectedIndex].ExtraRoots;
             extraScope.Text = roots is { Count: > 0 } ? "将同时恢复这些附加根目录或文件：\n" + string.Join("、", roots) : "此恢复点没有附加范围。";
+            extraScope.Text += backups[picker.SelectedIndex].DisabledContent ? "\n包含禁用资源包与光影范围；恢复后仍保持禁用，其他内部数据保留。" : "\n此恢复点未声明禁用资源范围，当前禁用资源包与光影保留。";
         }
         UpdateExtraScope();
         var pinned = new CheckBox { Content = "固定所选备份（不参与自动清理）", IsChecked = backups[0].Pinned };
@@ -251,7 +252,7 @@ public sealed partial class InstancesPage : Page
         if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
         if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "退出后再导入快照。"); return; }
         var path = new TextBox { Header = "包含 snapshot.json 和 data 的 snapshot-* 目录绝对路径" };
-        var dialog = Ui.Dialog("导入 Rust 旧快照", Ui.Stack(path, Ui.Text("逐文件验证来源、大小与 SHA-256，转换为当前实例恢复点。支持清单声明的自定义附加根目录，恢复时会列出范围。原快照不修改；旧 .nscl/disabled 内部范围仍不支持。", 12)), "验证并转换");
+        var dialog = Ui.Dialog("导入 Rust 旧快照", Ui.Stack(path, Ui.Text("逐文件验证来源、大小与 SHA-256，转换为当前实例恢复点。支持清单声明的自定义附加根目录，以及旧 .nscl/disabled 中的资源包和光影；恢复后仍保持禁用，其他内部路径不接受。原快照不修改。", 12)), "验证并转换");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         await App.Workspace.RunTaskAsync("导入旧快照", source.Name, async (_, ct) => await App.Workspace.Core.Instances.ImportLegacySnapshotAsync(source, path.Text.Trim(), ct));
     }

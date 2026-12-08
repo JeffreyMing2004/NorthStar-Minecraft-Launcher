@@ -12,11 +12,11 @@ public sealed class BackupPolicy
         if (KeepCount is < 1 or > 1000 || MaxMiB is < 64 or > 1048576) throw new ArgumentException("自动备份应保留 1–1000 份，总容量为 64–1048576 MiB。");
     }
 }
-public sealed record BackupSnapshot(string Path, long Bytes, bool Automatic, bool Recovery, bool Pinned, string Scope, string? World = null, IReadOnlyList<string>? ExtraRoots = null);
+public sealed record BackupSnapshot(string Path, long Bytes, bool Automatic, bool Recovery, bool Pinned, string Scope, string? World = null, IReadOnlyList<string>? ExtraRoots = null, bool DisabledContent = false);
 
 public sealed partial class InstanceStore
 {
-    private sealed record BackupRecord(string Root, string Source, string InstanceId, bool Automatic, bool Recovery, string Scope, string? World = null, string[]? ExtraRoots = null);
+    private sealed record BackupRecord(string Root, string Source, string InstanceId, bool Automatic, bool Recovery, string Scope, string? World = null, string[]? ExtraRoots = null, bool DisabledContent = false);
     private static void ValidateWorld(string world)
     {
         if (world.Contains('/') || world.Contains('\\')) throw new InvalidDataException("存档名称必须是 saves 下的单个目录。");
@@ -46,13 +46,14 @@ public sealed partial class InstanceStore
             if (record.Scope != "saves" || record.Automatic) throw new InvalidDataException("单世界备份范围无效。");
         }
         ContentScopes.ValidateExtras(record.ExtraRoots, record.Scope == "saves");
+        if (record.DisabledContent && record.Scope != "instance") throw new InvalidDataException("仅存档备份不能包含禁用资源范围。");
         return record;
     }
     public IReadOnlyList<BackupSnapshot> Snapshots(GameInstance instance) => Backups(instance).Select(path =>
     {
         var record = ReadBackupRecord(instance, path);
         var pinned = Storage.Read(Storage.Child(BackupRoot(instance), Path.GetFileName(path) + ".pinned.json"), () => false);
-        return new BackupSnapshot(path, new FileInfo(path).Length, record?.Automatic ?? false, record?.Recovery ?? false, pinned, record?.Scope ?? "instance", record?.World, record?.ExtraRoots is null ? null : Array.AsReadOnly(record.ExtraRoots));
+        return new BackupSnapshot(path, new FileInfo(path).Length, record?.Automatic ?? false, record?.Recovery ?? false, pinned, record?.Scope ?? "instance", record?.World, record?.ExtraRoots is null ? null : Array.AsReadOnly(record.ExtraRoots), record?.DisabledContent ?? false);
     }).ToArray();
     public void SetBackupPinned(GameInstance instance, string path, bool pinned)
     {

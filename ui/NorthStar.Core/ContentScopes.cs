@@ -4,6 +4,19 @@ namespace NorthStar.Core;
 
 internal static class ContentScopes
 {
+    internal const string DisabledRoot = ".nscl/disabled";
+    internal static bool IsDisabledPath(string relative) => relative.Equals(DisabledRoot, StringComparison.OrdinalIgnoreCase) || relative.StartsWith(DisabledRoot + "/", StringComparison.OrdinalIgnoreCase);
+    internal static void ValidateDisabledEntry(string relative, bool isDirectory)
+    {
+        if (!IsDisabledPath(relative)) return;
+        if (relative.Equals(DisabledRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!isDirectory) throw new InvalidDataException("禁用资源范围必须是目录。");
+            return;
+        }
+        var parts = relative[(DisabledRoot.Length + 1)..].Split('/');
+        if (!parts[0].Equals("resourcepacks", StringComparison.OrdinalIgnoreCase) && !parts[0].Equals("shaderpacks", StringComparison.OrdinalIgnoreCase) || parts.Length == 1 && !isDirectory) throw new InvalidDataException("旧内部禁用目录只支持资源包和光影范围。");
+    }
     internal static readonly string[] ProtectedRoots = [".nscl", "_northstar", "logs", "crash-reports", "cache", "backups", "trash", "archived-instances", "instances", "versions", "libraries", "assets", "accounts.json", "settings.json", "nscl-accounts.json", "nscl-settings.json", "nscl-instance.json"];
     internal static string[] ValidateExtras(IEnumerable<string>? roots, bool savesOnly = false)
     {
@@ -33,7 +46,8 @@ internal static class ContentScopes
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths)
         {
-            Storage.Child(directory, path);
+            var full = Storage.Child(directory, path);
+            if (IsDisabledPath(path)) { ValidateDisabledEntry(path, Directory.Exists(full)); continue; }
             var first = path.Split('/')[0];
             if (InstanceStore.ContentDirectories.Concat(InstanceStore.ContentFiles).Contains(first, StringComparer.OrdinalIgnoreCase)) continue;
             roots.Add(first);

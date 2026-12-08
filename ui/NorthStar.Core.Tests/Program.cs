@@ -490,6 +490,7 @@ InstanceDeletionTests.Register(Test, root);
 HealthTests.Register(Test, root);
 InstanceMigrationTests.Register(Test, root);
 ExtraRootBackupTests.Register(Test, root);
+DisabledContentTests.Register(Test, root);
 var failed = 0;
 foreach (var (name, action) in tests)
 {

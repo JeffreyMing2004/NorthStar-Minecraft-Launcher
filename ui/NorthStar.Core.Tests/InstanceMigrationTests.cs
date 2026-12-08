@@ -54,6 +54,9 @@ internal static class InstanceMigrationTests
         test("cross directory migration copies selected inherited runtime content custom pack roots timestamps and empty worlds without modifying source", async () =>
         {
             using var fixture = new Fixture(Path.Combine(root, "migration-copy"));
+            var disabled = Path.Combine(fixture.Game, ".nscl/disabled/resourcepacks/Folder/pack.mcmeta"); Directory.CreateDirectory(Path.GetDirectoryName(disabled)!); File.WriteAllText(disabled, "disabled-resource");
+            Storage.Write(Path.Combine(fixture.Game, ".nscl-content.json"), new JsonObject { ["pack"] = new JsonObject { ["files"] = new JsonArray(new JsonObject { ["path"] = ".nscl/disabled/resourcepacks/Folder/pack.mcmeta" }) } });
+            var internalFile = Path.Combine(fixture.Game, ".nscl/trash/private.txt"); Directory.CreateDirectory(Path.GetDirectoryName(internalFile)!); File.WriteAllText(internalFile, "private");
             var preview = await fixture.Prepare(); Check(preview.RuntimeFiles == 6 && preview.ContentFiles >= 6 && preview.Bytes > 0 && !Directory.Exists(fixture.Target));
             var copy = await fixture.Service.ApplyAsync(preview); var target = fixture.Workspace.Instances.GameDirectory(copy);
             Check(copy.Id != fixture.Instance.Id && copy.Isolation == "isolated" && copy.GamePath is null && !copy.Pinned && copy.Memory == 4096 && copy.Launch?.Fullscreen == true && copy.Group == "Custom");
@@ -62,6 +65,7 @@ internal static class InstanceMigrationTests
             Check(!Directory.Exists(Path.Combine(target, "logs")) && !Directory.Exists(Path.Combine(target, "cache")) && !File.Exists(Path.Combine(fixture.Target, "accounts.json")));
             Check(File.ReadAllBytes(Path.Combine(fixture.Target, "versions/base/base.jar")).SequenceEqual(File.ReadAllBytes(fixture.Client)));
             Check(fixture.Workspace.Minecraft.ReadVersion(copy.VersionId)["mainClass"]!.GetValue<string>() == "FixtureMain");
+            Check(File.ReadAllText(Path.Combine(target, ".nscl/disabled/resourcepacks/Folder/pack.mcmeta")) == "disabled-resource" && !Directory.Exists(Path.Combine(target, ".nscl/trash")));
             Check(!Directory.EnumerateDirectories(Path.Combine(fixture.Target, ".nscl/import-stage")).Any());
         });
         test("migration supports shared and version sources and reuses identical target runtime without replacing files", async () =>

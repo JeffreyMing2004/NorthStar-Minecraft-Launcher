@@ -60,8 +60,6 @@ public sealed class InstanceMigrationService(LauncherWorkspace workspace)
         if (standardLayout) game = source;
         if (!Inside(game, source)) throw new InvalidOperationException("实例游戏路径指向来源目录之外，请先在原启动器整理目录。");
         Storage.Child(game, "migration-path-check");
-        var oldDisabled = Storage.Child(game, ".nscl/disabled");
-        if (Directory.Exists(oldDisabled) && Directory.EnumerateFileSystemEntries(oldDisabled).Any()) throw new InvalidOperationException("来源包含尚未转换的 Rust 内部禁用模组，请先在原启动器恢复为普通模组文件后再迁入。");
         var copy = JsonSerializer.Deserialize<GameInstance>(snapshot, Storage.Json)!;
         copy.Id = targetId ?? (original.Id.StartsWith("pack-", StringComparison.Ordinal) || File.Exists(Storage.Child(game, ".nscl-pack.json")) ? "pack-" : "instance-") + Guid.NewGuid().ToString("N");
         copy.Name = original.Name.Length > 60 ? original.Name[..60] + "（迁入）" : original.Name + "（迁入）";
@@ -99,29 +97,16 @@ public sealed class InstanceMigrationService(LauncherWorkspace workspace)
         }
         var runtimeCount = files.Count;
         var roots = InstanceStore.ContentDirectories.Concat(InstanceStore.ContentFiles).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var receiptPath = Storage.Child(game, ".nscl-pack.json");
-        var packPaths = new List<string>();
-        if (File.Exists(receiptPath)) packPaths.AddRange(Storage.Read<PackReceipt>(receiptPath, () => throw new InvalidDataException("整合包记录无效。")).Files.Keys);
-        var registryPath = Storage.Child(game, ".nscl-content.json");
-        if (File.Exists(registryPath))
-        {
-            var registry = JsonNode.Parse(await File.ReadAllTextAsync(registryPath, ct));
-            if (registry?["pack"]?["files"] is JsonArray packFiles)
-                foreach (var item in packFiles) packPaths.Add(item is JsonValue ? item.GetValue<string>() : item?["path"]?.GetValue<string>() ?? throw new InvalidDataException("整合包文件路径无效。"));
-        }
-        foreach (var path in packPaths)
-        {
-            Storage.Child(game, path);
-            var first = path.Split('/')[0];
-            if (new[] { ".nscl", "logs", "crash-reports", "cache", "versions", "libraries", "assets", "accounts.json", "settings.json", "nscl-accounts.json", "nscl-settings.json", "nscl-instance.json" }.Contains(first, StringComparer.OrdinalIgnoreCase)) throw new InvalidDataException("整合包引用了启动器、凭据或运行目录，不能复制迁入。");
-            roots.Add(first);
-        }
+        roots.UnionWith(ContentScopes.DiscoverExtras(game));
         if (roots.Count > 512) throw new InvalidDataException("迁入内容根目录超过限制。");
         async Task Walk(string relative, int depth)
         {
             ct.ThrowIfCancellationRequested(); if (depth > 64) throw new InvalidDataException("迁入内容层级超过限制。");
             var path = Storage.Child(game, relative);
-            if (Directory.Exists(path))
+            var isDirectory = Directory.Exists(path);
+            if (!isDirectory && !File.Exists(path)) return;
+            ContentScopes.ValidateDisabledEntry(relative, isDirectory);
+            if (isDirectory)
             {
                 await Add(path, $"instances/{copy.Id}/{relative}", true);
                 foreach (var child in Directory.EnumerateFileSystemEntries(path)) await Walk(relative + "/" + Path.GetFileName(child), depth + 1);

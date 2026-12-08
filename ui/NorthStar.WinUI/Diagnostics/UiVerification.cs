@@ -262,6 +262,7 @@ internal static class UiVerification
             var legacyImportTask = instances.ShowLegacySnapshotDialogAsync(); var legacyImportDialog = await WaitForDialogAsync(legacyImportTask);
             Check("legacy snapshot import requests an explicit snapshot directory", ((StackPanel)legacyImportDialog.Content).Children.OfType<TextBox>().Single().Header as string == "包含 snapshot.json 和 data 的 snapshot-* 目录绝对路径");
             Check("legacy snapshot import explains declared custom root support", ((StackPanel)legacyImportDialog.Content).Children.OfType<TextBlock>().Any(text => text.Text.Contains("支持清单声明的自定义附加根目录")));
+            Check("legacy snapshot import explains disabled resource pack and shader support", ((StackPanel)legacyImportDialog.Content).Children.OfType<TextBlock>().Any(text => text.Text.Contains(".nscl/disabled") && text.Text.Contains("资源包和光影")));
             legacyImportDialog.Hide(); await legacyImportTask;
             Check("cancelling legacy import starts no task", App.Workspace.Tasks.Count == 0);
             var automaticPath = await App.Workspace.Core.Instances.CreateAutomaticBackupAsync(backupInstance, new());
@@ -269,6 +270,7 @@ internal static class UiVerification
             var backupTask = instances.ShowBackupDialogAsync(); var backupDialog = await WaitForDialogAsync(backupTask);
             var backupPanel = (StackPanel)backupDialog.Content;
             Check("backup dialog shows automatic scope and persisted pin", backupPanel.Children.OfType<CheckBox>().Single().IsChecked == true && backupPanel.Children.OfType<ComboBox>().Single().SelectedItem.ToString()!.Contains("自动存档"));
+            Check("saves-only backup explains current disabled resources stay intact", backupPanel.Children.OfType<TextBlock>().Any(text => text.Text.Contains("未声明禁用资源范围")));
             await CaptureAsync(backupDialog, outputDirectory, "backup-policy-dialog.png"); backupDialog.Hide(); await backupTask;
             Check("closing backup dialog does not restore content", App.Workspace.Core.Instances.Snapshots(backupInstance).Count == 1);
             var worldPath = await App.Workspace.Core.Instances.BackupWorldAsync(backupInstance, "fixture");
@@ -276,13 +278,16 @@ internal static class UiVerification
             Check("world backup restore label identifies selected world", ((StackPanel)worldRestoreDialog.Content).Children.OfType<ComboBox>().Single().Items.Cast<string>().Any(label => label.Contains("世界 fixture")) && App.Workspace.Core.Instances.Snapshots(backupInstance).Any(snapshot => snapshot.Path == worldPath && snapshot.World == "fixture"));
             worldRestoreDialog.Hide(); await worldRestoreTask;
             var customBackupFile = Path.Combine(App.Workspace.Core.Instances.GameDirectory(backupInstance), "ui-custom/config.txt"); Directory.CreateDirectory(Path.GetDirectoryName(customBackupFile)!); File.WriteAllText(customBackupFile, "custom-ui-content");
+            var disabledResourceFile = Path.Combine(App.Workspace.Core.Instances.GameDirectory(backupInstance), ".nscl/disabled/resourcepacks/Verify/pack.mcmeta"); Directory.CreateDirectory(Path.GetDirectoryName(disabledResourceFile)!); File.WriteAllText(disabledResourceFile, "{}");
             await App.Workspace.Core.Instances.BackupAsync(backupInstance, extraRoots: ["ui-custom"]);
             var extraBackupTask = instances.ShowBackupDialogAsync(); var extraBackupDialog = await WaitForDialogAsync(extraBackupTask);
             var extraBackupPanel = (StackPanel)extraBackupDialog.Content;
             Check("backup picker identifies custom snapshot scope", extraBackupPanel.Children.OfType<ComboBox>().Single().SelectedItem.ToString()!.Contains("附加范围 1 项"));
             Check("backup dialog names all custom roots before restoring", extraBackupPanel.Children.OfType<TextBlock>().Any(text => text.Text.Contains("将同时恢复这些附加根目录或文件") && text.Text.Contains("ui-custom")));
+            Check("full snapshot explicitly identifies disabled resource scope", extraBackupPanel.Children.OfType<TextBlock>().Any(text => text.Text.Contains("包含禁用资源包与光影范围")) && App.Workspace.Core.Instances.Snapshots(backupInstance).First().DisabledContent);
             await CaptureAsync(extraBackupDialog, outputDirectory, "backup-extra-roots-dialog.png"); extraBackupDialog.Hide(); await extraBackupTask;
             Check("cancelling custom scope restore preserves live content", File.ReadAllText(customBackupFile) == "custom-ui-content");
+            Check("cancelling disabled scope restore keeps resource disabled", File.Exists(disabledResourceFile) && !Directory.Exists(Path.Combine(App.Workspace.Core.Instances.GameDirectory(backupInstance), "resourcepacks/Verify")));
             window.Navigate("downloads"); await Task.Delay(120);
             App.Workspace.Settings.DefaultIsolation = "shared";
             var downloads = (DownloadsPage)window.PageFrame.Content;

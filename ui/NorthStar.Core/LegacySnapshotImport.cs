@@ -60,7 +60,7 @@ public sealed partial class InstanceStore
             using (var zip = ZipFile.Open(temporary, ZipArchiveMode.Create))
             {
                 using (var writer = new StreamWriter(zip.CreateEntry("_northstar/instance.json").Open())) await writer.WriteAsync(JsonSerializer.Serialize(original, Storage.Json));
-                using (var writer = new StreamWriter(zip.CreateEntry("_northstar/backup.json").Open())) await writer.WriteAsync(JsonSerializer.Serialize(new BackupRecord(Root, GameDirectory(instance), instance.Id, automatic, recovery, scope, world, extraRoots), Storage.Json));
+                using (var writer = new StreamWriter(zip.CreateEntry("_northstar/backup.json").Open())) await writer.WriteAsync(JsonSerializer.Serialize(new BackupRecord(Root, GameDirectory(instance), instance.Id, automatic, recovery, scope, world, extraRoots, scope == "instance"), Storage.Json));
                 foreach (var file in files)
                 {
                     ct.ThrowIfCancellationRequested();
