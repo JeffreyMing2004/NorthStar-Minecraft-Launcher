@@ -61,10 +61,11 @@ public sealed partial class DownloadsPage : Page
     internal async Task ShowInstallDialogAsync(GameVersionModel version)
     {
         var name = new TextBox { Header = "实例名称", Text = $"Minecraft {version.Version}", MaxLength = 64 };
+        var isolation = new ComboBox { Header = "游戏目录隔离", ItemsSource = new[] { "独立实例目录", "共享游戏目录" }, SelectedIndex = App.Workspace.Settings.DefaultIsolation == "shared" ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var loader = new ComboBox { Header = "模组加载器", ItemsSource = new[] { "原版", "Fabric", "Forge", "NeoForge", "Quilt" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var loaderVersions = new ComboBox { Header = "加载器版本", ItemsSource = new[] { "自动选择最新版本" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
         var status = Ui.Text("下载并校验游戏文件，为实例创建独立目录。", 12);
-        var dialog = Ui.Dialog($"安装 Minecraft {version.Version}", Ui.Stack(name, loader, loaderVersions, status), "安装");
+        var dialog = Ui.Dialog($"安装 Minecraft {version.Version}", Ui.Stack(name, isolation, loader, loaderVersions, status), "安装");
         var fetching = false; var generation = 0;
         name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !fetching && !string.IsNullOrWhiteSpace(name.Text);
         loader.SelectionChanged += async (_, _) =>
@@ -86,7 +87,7 @@ public sealed partial class DownloadsPage : Page
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         App.MainWindow.Navigate("tasks");
-        await App.Workspace.InstallAsync(version, name.Text.Trim(), (string)loader.SelectedItem, loaderVersions.SelectedIndex > 0 ? loaderVersions.SelectedItem as string : null);
+        await App.Workspace.InstallAsync(version, name.Text.Trim(), (string)loader.SelectedItem, loaderVersions.SelectedIndex > 0 ? loaderVersions.SelectedItem as string : null, isolation.SelectedIndex == 1 ? "shared" : "isolated");
     }
     private async void ContentDetails(object sender, RoutedEventArgs args)
     {

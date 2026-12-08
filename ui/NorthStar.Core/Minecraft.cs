@@ -340,10 +340,10 @@ public sealed class MinecraftService(LauncherSettings settings, Downloader downl
     }
     public async Task<Process> LaunchAsync(GameInstance instance, LaunchIdentity identity, Action<string>? log = null, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default, string? authServer = null)
     {
+        var options = LaunchOptions.Effective(settings, instance);
         await RepairAsync(instance.VersionId, progress, ct);
         var version = ReadVersion(instance.VersionId);
         await NormalizeLibrariesAsync(version, ct);
-        var options = instance.Launch ?? new LaunchOptions(); options.Validate();
         var required = version["javaVersion"]?["majorVersion"]?.GetValue<int>() ?? 8;
         var manual = instance.JavaPath ?? (!settings.AutoJava ? settings.JavaPath : "");
         var runtime = !string.IsNullOrWhiteSpace(manual) ? await ProbeJavaAsync(manual, ct) : (await DiscoverJavaAsync(ct)).Where(j => j.Major == required).FirstOrDefault();

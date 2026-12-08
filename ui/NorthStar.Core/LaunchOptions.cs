@@ -4,6 +4,12 @@ namespace NorthStar.Core;
 
 public sealed class LaunchOptions
 {
+    public static LaunchOptions Effective(LauncherSettings settings, GameInstance instance)
+    {
+        var options = instance.Launch ?? settings.Launch;
+        options.Validate();
+        return options;
+    }
     [JsonPropertyName("jvm_args")] public string[] JvmArguments { get; set; } = [];
     [JsonPropertyName("game_args")] public string[] GameArguments { get; set; } = [];
     [JsonPropertyName("custom_resolution")] public bool CustomResolution { get; set; }

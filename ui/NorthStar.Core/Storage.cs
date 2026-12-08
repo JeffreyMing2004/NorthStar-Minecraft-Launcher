@@ -94,6 +94,10 @@ public sealed class LauncherSettings
     public string CustomSource { get; set; } = "";
     public bool ReducedMotion { get; set; }
     public bool AutomaticBackup { get; set; } = true;
+    public string DefaultIsolation { get; set; } = "isolated";
+    public LaunchOptions Launch { get; set; } = new();
+    public BackupPolicy BackupPolicy { get; set; } = new();
+    public string BackupDirectory { get; set; } = "";
     public bool LittleSkinSkins { get; set; } = true;
     public string MicrosoftClientId { get; set; } = "0c342b6c-38ee-414d-8f83-8df917817e2b";
     public string? SelectedInstance { get; set; }

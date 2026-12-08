@@ -111,11 +111,12 @@ public sealed class ApplicationWorkspace : ObservableModel
             try { SaveTasks(); Reload(); } catch (Exception error) { StartupError = error.Message; }
         }
     }
-    public Task InstallAsync(GameVersionModel version, string name, string loader, string? loaderVersion = null)
+    public Task InstallAsync(GameVersionModel version, string name, string loader, string? loaderVersion = null, string? isolation = null)
     {
         if (version.Source is null) throw new InvalidOperationException("版本信息尚未加载。");
         var root = Settings.GameDirectory;
-        return RunTaskAsync(name, $"Minecraft {version.Version} · {loader} {loaderVersion}", async (progress, ct) => await Core.InstallAsync(version.Source, name, loader, progress, ct, loaderVersion, root), new(version.Source, name, loader, loaderVersion, root));
+        var selectedIsolation = isolation ?? Settings.DefaultIsolation;
+        return RunTaskAsync(name, $"Minecraft {version.Version} · {loader} {loaderVersion}", async (progress, ct) => await Core.InstallAsync(version.Source, name, loader, progress, ct, loaderVersion, root, selectedIsolation), new(version.Source, name, loader, loaderVersion, root, selectedIsolation));
     }
     public async Task RetryAsync(DownloadTaskModel task)
     {
@@ -126,7 +127,7 @@ public sealed class ApplicationWorkspace : ObservableModel
             return;
         }
         Tasks.Remove(task);
-        await RunTaskAsync(job.Name, task.Detail, async (progress, ct) => await Core.InstallAsync(job.Version, job.Name, job.Loader, progress, ct, job.LoaderVersion, job.GameDirectory), job);
+        await RunTaskAsync(job.Name, task.Detail, async (progress, ct) => await Core.InstallAsync(job.Version, job.Name, job.Loader, progress, ct, job.LoaderVersion, job.GameDirectory, job.Isolation), job);
     }
     public void RemoveTask(DownloadTaskModel task) { if (task.IsRunning) { task.Cancellation.Cancel(); return; } Tasks.Remove(task); SaveTasks(); }
     public async Task LaunchAsync()

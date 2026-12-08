@@ -69,5 +69,5 @@ public sealed class DownloadTaskModel(string name, string detail) : ObservableMo
     public bool IsRunning { get => isRunning; set => Set(ref isRunning, value); }
     public CancellationTokenSource Cancellation { get; } = new();
 }
-public sealed record InstallJob(GameVersion Version, string Name, string Loader, string? LoaderVersion = null, string? GameDirectory = null);
+public sealed record InstallJob(GameVersion Version, string Name, string Loader, string? LoaderVersion = null, string? GameDirectory = null, string Isolation = "isolated");
 public sealed record SavedTask(string Name, string Detail, string Status, InstallJob? Installation);

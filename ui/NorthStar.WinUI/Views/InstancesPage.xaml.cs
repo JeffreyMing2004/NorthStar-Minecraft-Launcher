@@ -81,14 +81,26 @@ public sealed partial class InstancesPage : Page
     }
     private async void RestoreBackup(object sender, RoutedEventArgs args)
     {
+        try { await ShowBackupDialogAsync(); }
+        catch (Exception error) { await Ui.ExplainAsync("备份操作失败", error.Message); }
+    }
+    internal async Task ShowBackupDialogAsync()
+    {
         if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
         if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "恢复操作需要游戏完全退出。"); return; }
-        var backups = App.Workspace.Core.Instances.Backups(source);
+        var backups = App.Workspace.Core.Instances.Snapshots(source);
         if (backups.Count == 0) { await Ui.ExplainAsync("暂无备份", "先创建一个实例备份。"); return; }
-        var picker = new ComboBox { Header = "恢复点", ItemsSource = backups.Select(Path.GetFileName).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var dialog = Ui.Dialog("恢复实例内容", Ui.Stack(picker, Ui.Text("恢复前会自动备份当前内容。选择的恢复点会替换模组、配置和存档。", 12)), "备份当前内容并恢复");
+        var picker = new ComboBox { Header = "恢复点", ItemsSource = backups.Select(snapshot => Path.GetFileName(snapshot.Path) + (snapshot.Automatic ? " · 自动存档" : snapshot.Recovery ? " · 恢复前快照" : " · 手动备份")).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var pinned = new CheckBox { Content = "固定所选备份（不参与自动清理）", IsChecked = backups[0].Pinned };
+        picker.SelectionChanged += (_, _) => { if (picker.SelectedIndex >= 0) pinned.IsChecked = App.Workspace.Core.Instances.Snapshots(source).First(snapshot => snapshot.Path == backups[picker.SelectedIndex].Path).Pinned; };
+        pinned.Click += (_, _) =>
+        {
+            try { App.Workspace.Core.Instances.SetBackupPinned(source, backups[picker.SelectedIndex].Path, pinned.IsChecked == true); }
+            catch (Exception error) { pinned.IsChecked = !pinned.IsChecked; pinned.Content = "固定失败：" + error.Message; }
+        };
+        var dialog = Ui.Dialog("恢复实例内容", Ui.Stack(picker, pinned, Ui.Text("固定状态立即保存。恢复前先创建完整快照；自动存档备份只替换 saves，不改动模组、配置或版本。手动备份恢复实例内容。", 12)), "备份当前内容并恢复");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        await App.Workspace.RunTaskAsync("恢复 " + source.Name, Path.GetFileName(backups[picker.SelectedIndex]), async (_, ct) => await App.Workspace.Core.Instances.RestoreAsync(source, backups[picker.SelectedIndex], ct));
+        await App.Workspace.RunTaskAsync("恢复 " + source.Name, Path.GetFileName(backups[picker.SelectedIndex].Path), async (_, ct) => await App.Workspace.Core.Instances.RestoreAsync(source, backups[picker.SelectedIndex].Path, ct));
     }
     private async void RestoreArchivedInstance(object sender, RoutedEventArgs args) => await ShowRestoreArchivedDialogAsync();
     internal async Task ShowRestoreArchivedDialogAsync()
@@ -239,14 +251,19 @@ public sealed partial class InstancesPage : Page
         var java = new TextBox { Header = "Java 路径（留空自动选择）", Text = source.JavaPath ?? "" };
         var memory = new NumberBox { Header = "内存 GB（0 为使用全局设置）", Minimum = 0, Maximum = 32, Value = (source.Memory ?? 0) / 1024d };
         var group = new TextBox { Header = "分组", Text = source.Group, MaxLength = 32 };
-        var launch = source.Launch ?? new LaunchOptions();
+        var launch = source.Launch ?? App.Workspace.Settings.Launch;
+        var inheritLaunch = new CheckBox { Content = "使用全局启动参数与窗口设置", IsChecked = source.Launch is null };
         var jvm = new TextBox { Header = "附加 JVM 参数（每行一项）", AcceptsReturn = true, Text = string.Join('\n', launch.JvmArguments), MaxHeight = 100 };
         var gameArguments = new TextBox { Header = "附加游戏参数（每行一项）", AcceptsReturn = true, Text = string.Join('\n', launch.GameArguments), MaxHeight = 100 };
         var custom = new CheckBox { Content = "自定义游戏分辨率", IsChecked = launch.CustomResolution };
         var width = new NumberBox { Header = "宽度", Value = launch.Width, Minimum = 320, Maximum = 16384 };
         var height = new NumberBox { Header = "高度", Value = launch.Height, Minimum = 240, Maximum = 16384 };
         var fullscreen = new CheckBox { Content = "全屏启动", IsChecked = launch.Fullscreen };
-        var settings = Ui.Stack(java, memory, group, jvm, gameArguments, custom, width, height, fullscreen);
+        var overrides = Ui.Stack(jvm, gameArguments, custom, width, height, fullscreen);
+        void UpdateLaunchOverrides() { foreach (var input in overrides.Children.OfType<Control>()) input.IsEnabled = inheritLaunch.IsChecked != true; }
+        UpdateLaunchOverrides();
+        inheritLaunch.Click += (_, _) => UpdateLaunchOverrides();
+        var settings = Ui.Stack(java, memory, group, inheritLaunch, overrides);
         var worlds = Ui.Stack();
         foreach (var world in await Task.Run(() => GameData.Worlds(directory)))
             worlds.Children.Add(Ui.Text(world.Error is null ? $"{world.Name}\n{world.Version} · {world.Mode}\n最近游玩：{world.LastPlayed?.ToLocalTime():yyyy-MM-dd HH:mm}\n游玩时长：{world.PlayTime?.TotalHours:F1} 小时" : world.Name + "：" + world.Error, 13));
@@ -269,9 +286,9 @@ public sealed partial class InstancesPage : Page
         {
             if (App.Workspace.IsRunning(instance)) throw new InvalidOperationException("游戏运行时不能修改启动设置。");
             if (!double.IsFinite(memory.Value) || memory.Value < 0 || memory.Value > 32) throw new ArgumentException("内存必须为 0–32 GB。");
-            source.JavaPath = string.IsNullOrWhiteSpace(java.Text) ? null : java.Text.Trim(); source.Memory = memory.Value > 0 ? (uint)(memory.Value * 1024) : null; source.Group = group.Text.Trim();
-            source.Launch = new LaunchOptions { JvmArguments = jvm.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), GameArguments = gameArguments.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), CustomResolution = custom.IsChecked == true, Width = double.IsFinite(width.Value) ? (int)width.Value : 0, Height = double.IsFinite(height.Value) ? (int)height.Value : 0, Fullscreen = fullscreen.IsChecked == true };
-            source.Launch.Validate();
+            var nextLaunch = inheritLaunch.IsChecked == true ? null : new LaunchOptions { JvmArguments = jvm.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), GameArguments = gameArguments.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), CustomResolution = custom.IsChecked == true, Width = double.IsFinite(width.Value) ? (int)width.Value : 0, Height = double.IsFinite(height.Value) ? (int)height.Value : 0, Fullscreen = fullscreen.IsChecked == true };
+            nextLaunch?.Validate();
+            source.JavaPath = string.IsNullOrWhiteSpace(java.Text) ? null : java.Text.Trim(); source.Memory = memory.Value > 0 ? (uint)(memory.Value * 1024) : null; source.Group = group.Text.Trim(); source.Launch = nextLaunch;
             App.Workspace.Core.Instances.Save(source); App.Workspace.Reload(); Refresh();
         }
         catch (Exception error) { await Ui.ExplainAsync("保存失败", error.Message); }

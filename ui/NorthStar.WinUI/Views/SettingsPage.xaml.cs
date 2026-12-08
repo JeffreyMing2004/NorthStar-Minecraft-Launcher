@@ -23,6 +23,10 @@ public sealed partial class SettingsPage : Page
         ThreadsSlider.Value = Math.Clamp(settings.DownloadThreads, 1, 16);
         AutomaticBackup.IsOn = settings.AutomaticBackup;
         LittleSkinSkins.IsOn = settings.LittleSkinSkins;
+        DefaultIsolation.SelectedIndex = settings.DefaultIsolation == "shared" ? 1 : 0;
+        GlobalLaunch.Load(settings.Launch);
+        BackupDirectory.Text = settings.BackupDirectory;
+        BackupKeepCount.Value = settings.BackupPolicy.KeepCount; BackupMaxMiB.Value = settings.BackupPolicy.MaxMiB;
         _loading = false;
     }
     private void ThemeChanged(object sender, SelectionChangedEventArgs args)
@@ -62,10 +66,20 @@ public sealed partial class SettingsPage : Page
         catch (Exception error) { await Ui.ExplainAsync("无法从列表移除", error.Message); }
     }
     internal void ForgetDirectory(string path) { App.Workspace.EnsureDirectoryCanChange(); App.Workspace.Core.ForgetGameDirectory(path); RefreshDirectories(); }
-    private async void SaveSettings(object sender, RoutedEventArgs args)
+    private async void SaveSettings(object sender, RoutedEventArgs args) => await SaveSettingsAsync();
+    internal async Task SaveSettingsAsync()
     {
         var settings = App.Workspace.Settings;
         if (App.Workspace.Tasks.Any(t => t.IsRunning)) { await Ui.ExplainAsync("请等待任务结束", "任务运行时不能更改游戏目录或下载配置。"); return; }
+        LaunchOptions launch; BackupPolicy policy;
+        try
+        {
+            launch = GlobalLaunch.Read();
+            if (!double.IsFinite(BackupKeepCount.Value) || !double.IsFinite(BackupMaxMiB.Value) || BackupKeepCount.Value != Math.Truncate(BackupKeepCount.Value) || BackupMaxMiB.Value != Math.Truncate(BackupMaxMiB.Value)) throw new ArgumentException("备份份数和容量必须为整数。");
+            policy = new BackupPolicy { KeepCount = (int)BackupKeepCount.Value, MaxMiB = (long)BackupMaxMiB.Value }; policy.Validate();
+            if (BackupDirectory.Text.Trim().Length > 0) { if (!Path.IsPathFullyQualified(BackupDirectory.Text.Trim())) throw new ArgumentException("备份目录必须为绝对路径。"); Storage.Child(BackupDirectory.Text.Trim(), "backup-path-check"); }
+        }
+        catch (Exception error) { await Ui.ExplainAsync("启动或备份设置无效", error.Message); return; }
         if (DownloadSource.SelectedIndex == 2)
         {
             try { NorthStar.Core.Downloader.WebUri(CustomSource.Text.Trim()); }
@@ -84,6 +98,8 @@ public sealed partial class SettingsPage : Page
         settings.DownloadThreads = ThreadsSlider.Value; settings.ReducedMotion = ReducedMotion.IsOn;
         settings.AutomaticBackup = AutomaticBackup.IsOn;
         settings.LittleSkinSkins = LittleSkinSkins.IsOn;
+        settings.DefaultIsolation = DefaultIsolation.SelectedIndex == 1 ? "shared" : "isolated";
+        settings.Launch = launch; settings.BackupPolicy = policy; settings.BackupDirectory = BackupDirectory.Text.Trim();
         try { App.Workspace.SaveSettings(); App.Workspace.RefreshSkin(); SaveNotice.Title = "设置已保存"; SaveNotice.Message = "设置已保存，下次安装与启动时生效。"; SaveNotice.IsOpen = true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { await Ui.ExplainAsync("无法保存设置", error.Message); }
     }

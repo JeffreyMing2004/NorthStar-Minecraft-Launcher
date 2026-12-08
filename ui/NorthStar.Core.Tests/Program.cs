@@ -465,21 +465,23 @@ Test("launch starts Java with exact argument boundaries and redacts session toke
     using (var zip = ZipFile.Open(jar, ZipArchiveMode.Create)) zip.CreateEntryFromFile(Path.Combine(directory, "FixtureMain.class"), "FixtureMain.class");
     var jarBytes = File.ReadAllBytes(jar);
     Storage.Write(Path.Combine(directory, "versions", "fixture-java", "fixture-java.json"), JsonNode.Parse(JsonSerializer.Serialize(new { id = "fixture-java", type = "release", mainClass = "FixtureMain", javaVersion = new { majorVersion = 17 }, downloads = new { client = new { url = "https://fixture.invalid/client", sha1 = Sha(jarBytes), size = jarBytes.Length } }, libraries = Array.Empty<object>(), arguments = new { jvm = new[] { "-cp", "${classpath}" }, game = new[] { "--username", "${auth_player_name}", "--accessToken", "${auth_access_token}", "--gameDir", "${game_directory}" } } })));
-    var settings = new LauncherSettings { GameDirectory = directory, JavaPath = runtime.Path, AutoJava = false, AutoMemory = false, MemoryGiB = 1 };
+    var settings = new LauncherSettings { GameDirectory = directory, JavaPath = runtime.Path, AutoJava = false, AutoMemory = false, MemoryGiB = 1, Launch = new LaunchOptions { JvmArguments = ["-Dfixture=value with spaces"], CustomResolution = true, Width = 1440, Height = 900, Fullscreen = true } };
     using var downloader = new Downloader(settings, new Handler(_ => throw new Exception("Launch must not download already verified fixtures")));
     var minecraft = new MinecraftService(settings, downloader);
-    var instance = new GameInstance { Id = "java-world", Name = "Java world", VersionId = "fixture-java", Launch = new LaunchOptions { JvmArguments = ["-Dfixture=value with spaces"] } };
+    var instance = new GameInstance { Id = "java-world", Name = "Java world", VersionId = "fixture-java" };
     var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
     using var process = await minecraft.LaunchAsync(instance, new("VerifyPlayer", Storage.OfflineUuid("VerifyPlayer"), "test-only-session-token"), logs.Enqueue);
     await process.WaitForExitAsync(); process.WaitForExit();
     Assert(process.ExitCode == 0);
     var result = File.ReadAllText(Path.Combine(new InstanceStore(directory).GameDirectory(instance), "fixture-result.txt"));
     Assert(result.Contains("--username|VerifyPlayer") && result.EndsWith("value with spaces"));
+    Assert(result.Contains("--width|1440|--height|900|--fullscreen"));
     Assert(logs.All(line => !line.Contains("test-only-session-token")) && logs.Any(line => line.Contains("[redacted]")));
 });
 
 AppearanceTests.Register(Test, root);
 GameDirectoryTests.Register(Test, root);
+MigrationPreferencesTests.Register(Test, root);
 var failed = 0;
 foreach (var (name, action) in tests)
 {

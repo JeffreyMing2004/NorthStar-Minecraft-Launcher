@@ -20,7 +20,7 @@ public sealed class GameInstance
     [JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? AdditionalData { get; set; }
 }
 
-public sealed class InstanceStore(string root)
+public sealed partial class InstanceStore(string root, string? backupDirectory = null)
 {
     public static readonly string[] ContentDirectories = ["mods", "config", "defaultconfigs", "kubejs", "scripts", "resourcepacks", "shaderpacks", "resources", "patchouli_books", "global_packs", "saves", "screenshots"];
     public static readonly string[] ContentFiles = ["options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "servers.dat_old", "icon.png", "pack.png", ".nscl-content.json", ".nscl-pack.json"];
@@ -70,17 +70,26 @@ public sealed class InstanceStore(string root)
     public void Save(GameInstance instance)
     {
         Storage.Id(instance.Id); Storage.Id(instance.VersionId);
+        if (instance.Isolation is not ("isolated" or "shared" or "version")) throw new ArgumentException("实例隔离类型无效。");
+        if (instance.Id.StartsWith("pack-", StringComparison.Ordinal) && instance.Isolation != "isolated") throw new ArgumentException("整合包必须使用独立目录。");
+        instance.Launch?.Validate();
         if (string.IsNullOrWhiteSpace(instance.Name) || instance.Name.Length > 64) throw new ArgumentException("实例名称不能为空且最多 64 字。");
         Directory.CreateDirectory(GameDirectory(instance));
         Storage.Write(Metadata(instance), instance);
     }
-    public async Task<string> BackupAsync(GameInstance instance, CancellationToken ct = default)
+    public async Task<string> BackupAsync(GameInstance instance, CancellationToken ct = default, bool automatic = false, bool recovery = false)
     {
         var directory = GameDirectory(instance);
         if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("实例目录不存在。");
-        var backupRoot = Storage.Child(Root, $"backups/{Storage.Id(instance.Id)}");
+        var backupRoot = BackupRoot(instance);
+        foreach (var contentRoot in ContentDirectories)
+        {
+            var content = Path.GetFullPath(Path.Combine(directory, contentRoot)).TrimEnd(Path.DirectorySeparatorChar);
+            if (backupRoot.Equals(content, StringComparison.OrdinalIgnoreCase) || backupRoot.StartsWith(content + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("备份目录不能位于被备份的存档、模组或其他内容目录内。");
+        }
         Directory.CreateDirectory(backupRoot);
-        var path = Path.Combine(backupRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8] + ".zip");
+        var path = Path.Combine(backupRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff") + "-" + Guid.NewGuid().ToString("N")[..8] + ".zip");
         try
         {
             await Task.Run(() =>
@@ -88,7 +97,9 @@ public sealed class InstanceStore(string root)
                 using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
                 var metadata = archive.CreateEntry("_northstar/instance.json");
                 using (var writer = new StreamWriter(metadata.Open())) writer.Write(System.Text.Json.JsonSerializer.Serialize(instance, Storage.Json));
-                var content = ContentDirectories.SelectMany(name => Storage.Files(Path.Combine(directory, name))).Concat(ContentFiles.Select(name => Path.Combine(directory, name)).Where(File.Exists));
+                var record = new BackupRecord(Root, Path.GetFullPath(directory), instance.Id, automatic, recovery, automatic ? "saves" : "instance");
+                using (var writer = new StreamWriter(archive.CreateEntry("_northstar/backup.json").Open())) writer.Write(System.Text.Json.JsonSerializer.Serialize(record, Storage.Json));
+                var content = automatic ? Storage.Files(Path.Combine(directory, "saves")) : ContentDirectories.SelectMany(name => Storage.Files(Path.Combine(directory, name))).Concat(ContentFiles.Select(name => Path.Combine(directory, name)).Where(File.Exists));
                 foreach (var file in content)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -105,22 +116,27 @@ public sealed class InstanceStore(string root)
     private static bool IsContent(string relative) => relative.Contains('/') ? ContentDirectories.Contains(relative.Split('/')[0], StringComparer.OrdinalIgnoreCase) : ContentFiles.Contains(relative, StringComparer.OrdinalIgnoreCase);
     public IReadOnlyList<string> Backups(GameInstance instance)
     {
-        var directory = Storage.Child(Root, $"backups/{Storage.Id(instance.Id)}");
+        var directory = BackupRoot(instance);
         return Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*.zip").OrderDescending().ToArray() : [];
     }
     public async Task RestoreAsync(GameInstance instance, string archive, CancellationToken ct = default)
     {
         var allowed = Backups(instance);
         if (!allowed.Contains(Path.GetFullPath(archive), StringComparer.OrdinalIgnoreCase)) throw new ArgumentException("只能恢复此实例的备份。");
+        var record = ReadBackupRecord(instance, archive);
         var staging = Storage.Child(Root, ".nscl/restore/" + Guid.NewGuid().ToString("N"));
         await ExtractAsync(archive, staging, ct);
         foreach (var path in Storage.Files(staging))
-            if (Path.GetRelativePath(staging, path).Replace('\\', '/') != "_northstar/instance.json" && !IsContent(Path.GetRelativePath(staging, path).Replace('\\', '/'))) throw new InvalidDataException("备份包含不允许恢复的文件。");
+        {
+            var relative = Path.GetRelativePath(staging, path).Replace('\\', '/');
+            if (relative is "_northstar/instance.json" or "_northstar/backup.json") continue;
+            if (!IsContent(relative) || record?.Scope == "saves" && !relative.StartsWith("saves/", StringComparison.Ordinal)) throw new InvalidDataException("备份包含不允许恢复的文件。");
+        }
         var restoredMetadataPath = Path.Combine(staging, "_northstar", "instance.json");
         var restored = File.Exists(restoredMetadataPath) ? Storage.Read(restoredMetadataPath, () => instance) : instance;
         if (restored.Id != instance.Id) throw new InvalidDataException("备份不属于此实例。");
         Storage.Id(restored.VersionId);
-        await BackupAsync(instance, ct);
+        await BackupAsync(instance, ct, recovery: true);
         var directory = GameDirectory(instance);
         var rollback = Storage.Child(Root, ".nscl/restore-rollback/" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(rollback);
@@ -129,7 +145,7 @@ public sealed class InstanceStore(string root)
         try
         {
             ct.ThrowIfCancellationRequested();
-            foreach (var name in ContentDirectories.Concat(ContentFiles))
+            foreach (var name in record?.Scope == "saves" ? new[] { "saves" } : ContentDirectories.Concat(ContentFiles))
             {
                 var target = Storage.Child(directory, name);
                 if (Directory.Exists(target)) { Directory.Move(target, Path.Combine(rollback, name)); moved.Add(name); }
@@ -138,7 +154,7 @@ public sealed class InstanceStore(string root)
                 if (Directory.Exists(source)) { Directory.Move(source, target); installed.Add(name); }
                 else if (File.Exists(source)) { File.Move(source, target); installed.Add(name); }
             }
-            instance.VersionId = restored.VersionId; instance.Loader = restored.Loader;
+            if (record?.Scope != "saves") { instance.VersionId = restored.VersionId; instance.Loader = restored.Loader; }
             Save(instance);
         }
         catch
@@ -160,7 +176,7 @@ public sealed class InstanceStore(string root)
     public async Task<GameInstance> CloneAsync(GameInstance source, string name, CancellationToken ct = default)
     {
         var backup = await BackupAsync(source, ct);
-        var instance = new GameInstance { Name = name, VersionId = source.VersionId, Loader = source.Loader, Group = source.Group, JavaPath = source.JavaPath, Memory = source.Memory };
+        var instance = new GameInstance { Name = name, VersionId = source.VersionId, Loader = source.Loader, Group = source.Group, JavaPath = source.JavaPath, Memory = source.Memory, Launch = source.Launch is null ? null : System.Text.Json.JsonSerializer.Deserialize<LaunchOptions>(System.Text.Json.JsonSerializer.Serialize(source.Launch, Storage.Json), Storage.Json) };
         await ExtractAsync(backup, GameDirectory(instance), ct);
         Save(instance);
         return instance;

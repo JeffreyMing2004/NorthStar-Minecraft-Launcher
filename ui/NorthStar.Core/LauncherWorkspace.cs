@@ -12,7 +12,7 @@ public sealed class LauncherWorkspace : IDisposable
     public MinecraftService Minecraft { get; }
     public ContentService Content { get; }
     public MultiplayerService Multiplayer { get; }
-    public InstanceStore Instances => new(Settings.GameDirectory);
+    public InstanceStore Instances => new(Settings.GameDirectory, Settings.BackupDirectory);
     private readonly SemaphoreSlim mutation = new(1, 1);
     public LauncherWorkspace(string? dataDirectory = null, ICredentialVault? vault = null)
     {
@@ -29,12 +29,23 @@ public sealed class LauncherWorkspace : IDisposable
     }
     public void Save()
     {
+        ValidatePreferences(Settings);
         Settings.GameDirectory = GameDirectories.Normalize(Settings.GameDirectory);
         Settings.GameDirectories = GameDirectories.List(Settings).ToList();
         RememberSelection(Settings.GameDirectory, Settings.SelectedInstance);
         Directory.CreateDirectory(Settings.GameDirectory);
         Storage.Write(Path.Combine(DataDirectory, "settings.json"), Settings);
         Storage.Write(Path.Combine(DataDirectory, "accounts.json"), Accounts);
+    }
+    public static void ValidatePreferences(LauncherSettings settings)
+    {
+        if (settings.DefaultIsolation is not ("isolated" or "shared")) throw new ArgumentException("默认隔离必须为独立或共享目录。");
+        settings.Launch.Validate(); settings.BackupPolicy.Validate();
+        if (!string.IsNullOrWhiteSpace(settings.BackupDirectory))
+        {
+            if (!Path.IsPathFullyQualified(settings.BackupDirectory)) throw new ArgumentException("备份目录必须为绝对路径。");
+            Storage.Child(settings.BackupDirectory, "backup-path-check");
+        }
     }
     private void RememberSelection(string directory, string? id)
     {
@@ -100,15 +111,17 @@ public sealed class LauncherWorkspace : IDisposable
         Accounts.RemoveAll(a => a.Id == account.Id && a.Kind == account.Kind && a.Server == account.Server);
         Accounts.Add(account); Settings.SelectedAccount = account.Id; Save();
     }
-    public async Task<GameInstance> InstallAsync(GameVersion version, string name, string loader, IProgress<DownloadProgress>? progress, CancellationToken ct = default, string? loaderVersion = null, string? expectedGameDirectory = null)
+    public async Task<GameInstance> InstallAsync(GameVersion version, string name, string loader, IProgress<DownloadProgress>? progress, CancellationToken ct = default, string? loaderVersion = null, string? expectedGameDirectory = null, string? isolation = null)
     {
         await mutation.WaitAsync(ct);
         try
         {
             if (expectedGameDirectory is not null) RequireGameDirectory(expectedGameDirectory);
+            var selectedIsolation = isolation ?? Settings.DefaultIsolation;
+            if (selectedIsolation is not ("isolated" or "shared")) throw new ArgumentException("新实例必须使用独立或共享目录。");
             var id = await Minecraft.InstallAsync(version, loaderVersion is null ? loader : "原版", progress, ct);
             if (loaderVersion is not null && loader != "原版") id = await Minecraft.InstallLoaderAsync(version.Id, loader, loaderVersion, progress, ct);
-            var instance = new GameInstance { Name = name, VersionId = id, Loader = loader };
+            var instance = new GameInstance { Name = name, VersionId = id, Loader = loader, Isolation = selectedIsolation };
             Instances.Save(instance); Settings.SelectedInstance = instance.Id; Save();
             return instance;
         }
@@ -120,8 +133,7 @@ public sealed class LauncherWorkspace : IDisposable
         try
         {
             var identity = await Authentication.IdentityAsync(account, ct);
-            if (Settings.AutomaticBackup && Directory.Exists(Path.Combine(Instances.GameDirectory(instance), "saves")))
-                await Instances.BackupAsync(instance, ct);
+            if (Settings.AutomaticBackup) await Instances.CreateAutomaticBackupAsync(instance, Settings.BackupPolicy, ct);
             return await Minecraft.LaunchAsync(instance, identity, log, progress, ct, account.Server);
         }
         finally { mutation.Release(); }
