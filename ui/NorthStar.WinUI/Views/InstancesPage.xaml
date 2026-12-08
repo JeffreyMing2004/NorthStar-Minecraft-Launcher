@@ -39,6 +39,7 @@
       <Button Content="结束游戏进程" Click="StopInstance" HorizontalAlignment="Stretch" />
       <Button Content="备份实例" Click="BackupInstance" HorizontalAlignment="Stretch" />
       <Button Content="恢复备份" Click="RestoreBackup" HorizontalAlignment="Stretch" />
+      <Button Content="导入 Rust 旧快照" Click="ImportLegacySnapshot" HorizontalAlignment="Stretch" />
       <Button Content="克隆实例" Click="CloneInstance" HorizontalAlignment="Stretch" />
       <Button Content="导出整合包" Click="ExportInstance" HorizontalAlignment="Stretch" />
       <Button Content="升级整合包" Click="UpgradePack" HorizontalAlignment="Stretch" />

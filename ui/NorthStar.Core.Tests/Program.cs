@@ -482,6 +482,7 @@ Test("launch starts Java with exact argument boundaries and redacts session toke
 AppearanceTests.Register(Test, root);
 GameDirectoryTests.Register(Test, root);
 MigrationPreferencesTests.Register(Test, root);
+WorldBackupTests.Register(Test, root);
 var failed = 0;
 foreach (var (name, action) in tests)
 {

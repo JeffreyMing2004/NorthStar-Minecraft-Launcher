@@ -90,7 +90,7 @@ public sealed partial class InstancesPage : Page
         if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "恢复操作需要游戏完全退出。"); return; }
         var backups = App.Workspace.Core.Instances.Snapshots(source);
         if (backups.Count == 0) { await Ui.ExplainAsync("暂无备份", "先创建一个实例备份。"); return; }
-        var picker = new ComboBox { Header = "恢复点", ItemsSource = backups.Select(snapshot => Path.GetFileName(snapshot.Path) + (snapshot.Automatic ? " · 自动存档" : snapshot.Recovery ? " · 恢复前快照" : " · 手动备份")).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var picker = new ComboBox { Header = "恢复点", ItemsSource = backups.Select(snapshot => Path.GetFileName(snapshot.Path) + (snapshot.World is not null ? " · 世界 " + snapshot.World : snapshot.Automatic ? " · 自动存档" : snapshot.Recovery ? " · 恢复前快照" : " · 手动备份")).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var pinned = new CheckBox { Content = "固定所选备份（不参与自动清理）", IsChecked = backups[0].Pinned };
         picker.SelectionChanged += (_, _) => { if (picker.SelectedIndex >= 0) pinned.IsChecked = App.Workspace.Core.Instances.Snapshots(source).First(snapshot => snapshot.Path == backups[picker.SelectedIndex].Path).Pinned; };
         pinned.Click += (_, _) =>
@@ -98,11 +98,21 @@ public sealed partial class InstancesPage : Page
             try { App.Workspace.Core.Instances.SetBackupPinned(source, backups[picker.SelectedIndex].Path, pinned.IsChecked == true); }
             catch (Exception error) { pinned.IsChecked = !pinned.IsChecked; pinned.Content = "固定失败：" + error.Message; }
         };
-        var dialog = Ui.Dialog("恢复实例内容", Ui.Stack(picker, pinned, Ui.Text("固定状态立即保存。恢复前先创建完整快照；自动存档备份只替换 saves，不改动模组、配置或版本。手动备份恢复实例内容。", 12)), "备份当前内容并恢复");
+        var dialog = Ui.Dialog("恢复实例内容", Ui.Stack(picker, pinned, Ui.Text("固定状态立即保存。恢复前先创建完整快照；单世界备份仅替换指定世界，自动存档备份替换 saves，不改动模组、配置或版本。完整手动备份恢复实例内容。", 12)), "备份当前内容并恢复");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         await App.Workspace.RunTaskAsync("恢复 " + source.Name, Path.GetFileName(backups[picker.SelectedIndex].Path), async (_, ct) => await App.Workspace.Core.Instances.RestoreAsync(source, backups[picker.SelectedIndex].Path, ct));
     }
     private async void RestoreArchivedInstance(object sender, RoutedEventArgs args) => await ShowRestoreArchivedDialogAsync();
+    private async void ImportLegacySnapshot(object sender, RoutedEventArgs args) => await ShowLegacySnapshotDialogAsync();
+    internal async Task ShowLegacySnapshotDialogAsync()
+    {
+        if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
+        if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "退出后再导入快照。"); return; }
+        var path = new TextBox { Header = "包含 snapshot.json 和 data 的 snapshot-* 目录绝对路径" };
+        var dialog = Ui.Dialog("导入 Rust 旧快照", Ui.Stack(path, Ui.Text("逐文件验证来源、大小与 SHA-256，转换为当前实例恢复点。原快照不修改；含自定义附加根目录的快照暂不支持。", 12)), "验证并转换");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        await App.Workspace.RunTaskAsync("导入旧快照", source.Name, async (_, ct) => await App.Workspace.Core.Instances.ImportLegacySnapshotAsync(source, path.Text.Trim(), ct));
+    }
     internal async Task ShowRestoreArchivedDialogAsync()
     {
         try
@@ -120,14 +130,18 @@ public sealed partial class InstancesPage : Page
         }
         catch (Exception error) { await Ui.ExplainAsync("恢复失败", error.Message); }
     }
-    private async void CloneInstance(object sender, RoutedEventArgs args)
+    private async void CloneInstance(object sender, RoutedEventArgs args) => await ShowCloneDialogAsync();
+    internal async Task ShowCloneDialogAsync()
     {
         if (App.Workspace.SelectedInstance is not { Source: GameInstance source } instance) return;
         if (App.Workspace.IsRunning(instance)) { await Ui.ExplainAsync("请先退出游戏", "退出后再复制完整的实例内容。"); return; }
         var name = new TextBox { Header = "新实例名称", Text = source.Name + " 副本", MaxLength = 64 };
-        var dialog = Ui.Dialog("克隆实例", name, "创建独立副本");
+        var saves = new CheckBox { Content = "包含存档", IsChecked = true };
+        var screenshots = new CheckBox { Content = "包含截图", IsChecked = true };
+        var servers = new CheckBox { Content = "包含服务器列表", IsChecked = true };
+        var dialog = Ui.Dialog("克隆实例", Ui.Stack(name, saves, screenshots, servers, Ui.Text("创建独立副本，保留模组、配置和启动设置。未选内容不复制，原实例保持不变。", 12)), "创建独立副本");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
-        await App.Workspace.RunTaskAsync("克隆 " + source.Name, source.VersionId, async (_, ct) => await App.Workspace.Core.Instances.CloneAsync(source, name.Text.Trim(), ct));
+        await App.Workspace.RunTaskAsync("克隆 " + source.Name, source.VersionId, async (_, ct) => await App.Workspace.Core.Instances.CloneAsync(source, name.Text.Trim(), ct, new(saves.IsChecked == true, screenshots.IsChecked == true, servers.IsChecked == true)));
     }
     private async void ExportInstance(object sender, RoutedEventArgs args)
     {
@@ -265,9 +279,17 @@ public sealed partial class InstancesPage : Page
         inheritLaunch.Click += (_, _) => UpdateLaunchOverrides();
         var settings = Ui.Stack(java, memory, group, inheritLaunch, overrides);
         var worlds = Ui.Stack();
+        var selectedWorlds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var world in await Task.Run(() => GameData.Worlds(directory)))
+        {
             worlds.Children.Add(Ui.Text(world.Error is null ? $"{world.Name}\n{world.Version} · {world.Mode}\n最近游玩：{world.LastPlayed?.ToLocalTime():yyyy-MM-dd HH:mm}\n游玩时长：{world.PlayTime?.TotalHours:F1} 小时" : world.Name + "：" + world.Error, 13));
+            var worldName = Path.GetFileName(world.Directory);
+            var selectWorld = new CheckBox { Content = "备份世界：" + worldName, IsEnabled = !App.Workspace.IsRunning(instance) };
+            selectWorld.Click += (_, _) => { if (selectWorld.IsChecked == true) selectedWorlds.Add(worldName); else selectedWorlds.Remove(worldName); };
+            worlds.Children.Add(selectWorld);
+        }
         if (worlds.Children.Count == 0) worlds.Children.Add(Ui.Text("没有找到存档。"));
+        else worlds.Children.Add(Ui.Text("勾选世界后点击底部「备份所选世界」，每个世界生成独立恢复点。", 12));
         App.Workspace.Core.RequireGameDirectory(originalDirectory);
         var screenshots = Ui.Stack();
         var screenshotDirectory = Path.Combine(directory, "screenshots");
@@ -281,7 +303,22 @@ public sealed partial class InstancesPage : Page
         foreach (var entry in new (string Title, UIElement Content)[] { ("模组", Files("mods", true)), ("存档", worlds), ("资源包", Files("resourcepacks", false)), ("截图", screenshots), ("启动设置", settings) })
             tabs.TabItems.Add(new TabViewItem { Header = entry.Title, IsClosable = false, Content = new ScrollViewer { Content = entry.Content, Padding = new Thickness(16) } });
         var dialog = Ui.Dialog(instance.Name, tabs, "保存实例设置");
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        dialog.SecondaryButtonText = "备份所选世界";
+        dialog.SecondaryButtonClick += (_, args) =>
+        {
+            if (selectedWorlds.Count == 0 || App.Workspace.IsRunning(instance)) args.Cancel = true;
+        };
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Secondary)
+        {
+            App.Workspace.Core.RequireGameDirectory(originalDirectory);
+            await App.Workspace.RunTaskAsync("备份世界", source.Name, async (_, ct) =>
+            {
+                foreach (var world in selectedWorlds) await App.Workspace.Core.Instances.BackupWorldAsync(source, world, ct);
+            });
+            return;
+        }
+        if (result != ContentDialogResult.Primary) return;
         try
         {
             if (App.Workspace.IsRunning(instance)) throw new InvalidOperationException("游戏运行时不能修改启动设置。");

@@ -77,8 +77,21 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         Directory.CreateDirectory(GameDirectory(instance));
         Storage.Write(Metadata(instance), instance);
     }
-    public async Task<string> BackupAsync(GameInstance instance, CancellationToken ct = default, bool automatic = false, bool recovery = false)
+    public Task<string> BackupWorldAsync(GameInstance instance, string world, CancellationToken ct = default)
     {
+        ValidateWorld(world);
+        var directory = Storage.Child(GameDirectory(instance), "saves/" + world);
+        if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("所选存档不存在，请刷新存档列表。");
+        return BackupAsync(instance, ct, world: world);
+    }
+    public async Task<string> BackupAsync(GameInstance instance, CancellationToken ct = default, bool automatic = false, bool recovery = false, string? world = null)
+    {
+        if (world is not null)
+        {
+            ValidateWorld(world);
+            if (automatic) throw new ArgumentException("自动备份不能指定单个世界。");
+            if (!Directory.Exists(Storage.Child(GameDirectory(instance), "saves/" + world))) throw new DirectoryNotFoundException("所选存档不存在。");
+        }
         var directory = GameDirectory(instance);
         if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("实例目录不存在。");
         var backupRoot = BackupRoot(instance);
@@ -97,9 +110,9 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
                 using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
                 var metadata = archive.CreateEntry("_northstar/instance.json");
                 using (var writer = new StreamWriter(metadata.Open())) writer.Write(System.Text.Json.JsonSerializer.Serialize(instance, Storage.Json));
-                var record = new BackupRecord(Root, Path.GetFullPath(directory), instance.Id, automatic, recovery, automatic ? "saves" : "instance");
+                var record = new BackupRecord(Root, Path.GetFullPath(directory), instance.Id, automatic, recovery, automatic || world is not null ? "saves" : "instance", world);
                 using (var writer = new StreamWriter(archive.CreateEntry("_northstar/backup.json").Open())) writer.Write(System.Text.Json.JsonSerializer.Serialize(record, Storage.Json));
-                var content = automatic ? Storage.Files(Path.Combine(directory, "saves")) : ContentDirectories.SelectMany(name => Storage.Files(Path.Combine(directory, name))).Concat(ContentFiles.Select(name => Path.Combine(directory, name)).Where(File.Exists));
+                var content = world is not null ? Storage.Files(Storage.Child(directory, "saves/" + world)) : automatic ? Storage.Files(Path.Combine(directory, "saves")) : ContentDirectories.SelectMany(name => Storage.Files(Path.Combine(directory, name))).Concat(ContentFiles.Select(name => Path.Combine(directory, name)).Where(File.Exists));
                 foreach (var file in content)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -126,11 +139,13 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         var record = ReadBackupRecord(instance, archive);
         var staging = Storage.Child(Root, ".nscl/restore/" + Guid.NewGuid().ToString("N"));
         await ExtractAsync(archive, staging, ct);
+        if (record?.World is not null) Directory.CreateDirectory(Storage.Child(staging, "saves/" + record.World));
         foreach (var path in Storage.Files(staging))
         {
             var relative = Path.GetRelativePath(staging, path).Replace('\\', '/');
             if (relative is "_northstar/instance.json" or "_northstar/backup.json") continue;
             if (!IsContent(relative) || record?.Scope == "saves" && !relative.StartsWith("saves/", StringComparison.Ordinal)) throw new InvalidDataException("备份包含不允许恢复的文件。");
+            if (record?.World is not null && !relative.StartsWith("saves/" + record.World + "/", StringComparison.Ordinal)) throw new InvalidDataException("单世界备份包含其他世界或内容。");
         }
         var restoredMetadataPath = Path.Combine(staging, "_northstar", "instance.json");
         var restored = File.Exists(restoredMetadataPath) ? Storage.Read(restoredMetadataPath, () => instance) : instance;
@@ -142,16 +157,18 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         Directory.CreateDirectory(rollback);
         var moved = new List<string>();
         var installed = new List<string>();
+        var previousVersion = instance.VersionId; var previousLoader = instance.Loader;
         try
         {
             ct.ThrowIfCancellationRequested();
-            foreach (var name in record?.Scope == "saves" ? new[] { "saves" } : ContentDirectories.Concat(ContentFiles))
+            var roots = record?.World is not null ? new[] { "saves/" + record.World } : record?.Scope == "saves" ? new[] { "saves" } : ContentDirectories.Concat(ContentFiles);
+            foreach (var name in roots)
             {
                 var target = Storage.Child(directory, name);
-                if (Directory.Exists(target)) { Directory.Move(target, Path.Combine(rollback, name)); moved.Add(name); }
+                if (Directory.Exists(target)) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(rollback, name))!); Directory.Move(target, Path.Combine(rollback, name)); moved.Add(name); }
                 else if (File.Exists(target)) { File.Move(target, Path.Combine(rollback, name)); moved.Add(name); }
                 var source = Path.Combine(staging, name);
-                if (Directory.Exists(source)) { Directory.Move(source, target); installed.Add(name); }
+                if (Directory.Exists(source)) { Directory.CreateDirectory(Path.GetDirectoryName(target)!); Directory.Move(source, target); installed.Add(name); }
                 else if (File.Exists(source)) { File.Move(source, target); installed.Add(name); }
             }
             if (record?.Scope != "saves") { instance.VersionId = restored.VersionId; instance.Loader = restored.Loader; }
@@ -159,10 +176,12 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         }
         catch
         {
+            instance.VersionId = previousVersion; instance.Loader = previousLoader;
             foreach (var name in installed)
             {
                 var target = Path.Combine(directory, name);
                 var failed = Path.Combine(staging, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(failed)!);
                 if (Directory.Exists(target)) Directory.Move(target, failed); else if (File.Exists(target)) File.Move(target, failed);
             }
             foreach (var name in moved)
@@ -173,12 +192,30 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
             throw;
         }
     }
-    public async Task<GameInstance> CloneAsync(GameInstance source, string name, CancellationToken ct = default)
+    public async Task<GameInstance> CloneAsync(GameInstance source, string name, CancellationToken ct = default, CloneOptions? options = null)
     {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 64) throw new ArgumentException("实例名称不能为空且最多 64 字。");
+        options ??= new();
         var backup = await BackupAsync(source, ct);
         var instance = new GameInstance { Name = name, VersionId = source.VersionId, Loader = source.Loader, Group = source.Group, JavaPath = source.JavaPath, Memory = source.Memory, Launch = source.Launch is null ? null : System.Text.Json.JsonSerializer.Deserialize<LaunchOptions>(System.Text.Json.JsonSerializer.Serialize(source.Launch, Storage.Json), Storage.Json) };
-        await ExtractAsync(backup, GameDirectory(instance), ct);
-        Save(instance);
+        var staging = Storage.Child(Root, ".nscl/clone/" + Guid.NewGuid().ToString("N"));
+        await ExtractAsync(backup, staging, ct);
+        var destination = GameDirectory(instance);
+        // Copy only approved content into a new directory. Do not delete excluded source content.
+        var selectedDirectories = ContentDirectories.Where(name => (name != "saves" || options.Saves) && (name != "screenshots" || options.Screenshots));
+        var selectedFiles = ContentFiles.Where(name => options.Servers || name is not ("servers.dat" or "servers.dat_old"));
+        ct.ThrowIfCancellationRequested();
+        var prepared = Storage.Child(Root, ".nscl/clone-ready/" + instance.Id);
+        Directory.CreateDirectory(prepared);
+        foreach (var entry in selectedDirectories.Concat(selectedFiles))
+        {
+            ct.ThrowIfCancellationRequested();
+            var path = Storage.Child(staging, entry); var target = Storage.Child(prepared, entry);
+            if (Directory.Exists(path)) Directory.Move(path, target); else if (File.Exists(path)) File.Move(path, target);
+        }
+        Storage.Write(Path.Combine(prepared, "nscl-instance.json"), instance);
+        ct.ThrowIfCancellationRequested(); Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        Directory.Move(prepared, destination);
         return instance;
     }
     public string Archive(GameInstance instance)
@@ -261,6 +298,8 @@ public sealed partial class InstanceStore(string root, string? backupDirectory =
         }
     }
 }
+
+public sealed record CloneOptions(bool Saves = true, bool Screenshots = true, bool Servers = true);
 
 public sealed record ArchivedInstance(string Entry, GameInstance Instance)
 {
