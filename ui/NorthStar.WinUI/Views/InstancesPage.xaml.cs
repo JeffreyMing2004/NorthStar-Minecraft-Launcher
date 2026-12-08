@@ -36,13 +36,16 @@ public sealed partial class InstancesPage : Page
         catch (Exception error) { await Ui.ExplainAsync("保存失败", error.Message); }
     }
     private void NewInstance(object sender, RoutedEventArgs args) => App.MainWindow.Navigate("downloads");
-    private async void ImportInstance(object sender, RoutedEventArgs args)
+    private async void ImportInstance(object sender, RoutedEventArgs args) => await ShowImportDialogAsync();
+    internal async Task ShowImportDialogAsync()
     {
         var path = new TextBox { Header = "已有 .minecraft 目录或 .mrpack 文件的绝对路径" };
-        var dialog = Ui.Dialog("导入游戏", Ui.Stack(path, Ui.Text("已有目录会被添加为游戏目录，不移动或删除原文件。整合包安装到当前游戏目录。", 12)), "导入");
+        var mode = new ComboBox { Header = "已有目录的处理方式", ItemsSource = new[] { "复用原目录", "复制为独立实例" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var dialog = Ui.Dialog("导入游戏", Ui.Stack(path, mode, Ui.Text("复用只添加目录；复制会扫描并预览所选实例。原文件保留。.mrpack 始终安装到当前目录。", 12)), "继续");
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
+            if (!Path.IsPathFullyQualified(path.Text.Trim())) throw new ArgumentException("请填写绝对路径。");
             var input = Path.GetFullPath(path.Text.Trim());
             if (input.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase))
             {
@@ -52,11 +55,50 @@ public sealed partial class InstancesPage : Page
             else
             {
                 input = GameDirectories.Normalize(input);
+                if (mode.SelectedIndex == 1) { await ShowMigrationDialogAsync(input); return; }
                 if (!Directory.Exists(Path.Combine(input, "versions"))) throw new DirectoryNotFoundException("目录中未找到 versions 文件夹。");
                 App.Workspace.SwitchGameDirectory(input); Refresh();
             }
         }
         catch (Exception error) { await Ui.ExplainAsync("导入失败", error.Message); }
+    }
+    private static void EnsureMigrationIdle()
+    {
+        if (App.Workspace.HasRunningGames || App.Workspace.Tasks.Any(task => task.IsRunning)) throw new InvalidOperationException("请退出游戏并等待当前任务结束后再复制迁入。");
+    }
+    internal async Task ShowMigrationDialogAsync(string source)
+    {
+        try
+        {
+            EnsureMigrationIdle();
+            var target = App.Workspace.Settings.GameDirectory;
+            var instances = await Task.Run(() => InstanceMigrationService.Scan(source));
+            App.Workspace.Core.RequireGameDirectory(target); EnsureMigrationIdle();
+            if (instances.Count == 0) { await Ui.ExplainAsync("没有来源实例", "来源目录中没有可识别的实例或版本。"); return; }
+            var picker = new ComboBox { Header = "来源实例", ItemsSource = instances.Select(instance => $"{instance.Name} · {instance.VersionId} · {instance.Isolation}").ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var select = Ui.Dialog("选择复制迁入的实例", Ui.Stack(picker, Ui.Text($"来源：{source}\n目标：{target}\n请先退出来源启动器和游戏。只复制所选实例及所需运行文件，不复制账号、日志或下载缓存。", 12)), "预览复制");
+            if (await select.ShowAsync() != ContentDialogResult.Primary) return;
+            App.Workspace.Core.RequireGameDirectory(target); EnsureMigrationIdle();
+            var selected = instances[picker.SelectedIndex]; var service = new InstanceMigrationService(App.Workspace.Core);
+            InstanceMigrationPlan? plan = null;
+            await App.Workspace.RunTaskAsync("预览复制迁入", selected.Name, async (_, ct) => plan = await service.PrepareAsync(source, selected, ct));
+            if (plan is null) { App.MainWindow.Navigate("tasks"); return; }
+            await ShowMigrationPreviewAsync(plan);
+        }
+        catch (Exception error) { await Ui.ExplainAsync("复制迁入失败", error.Message); }
+    }
+    internal async Task ShowMigrationPreviewAsync(InstanceMigrationPlan plan)
+    {
+        App.Workspace.Core.RequireGameDirectory(plan.Target); EnsureMigrationIdle();
+        var panel = Ui.Stack(Ui.Text($"{plan.Name}\n来源：{plan.Source}\n内容目录：{plan.SourceGame}\n目标：{plan.Target}\n运行文件 {plan.RuntimeFiles:N0} 个，实例内容 {plan.ContentFiles:N0} 个，共 {plan.Bytes / 1048576d:F2} MiB。"), Ui.Text("创建新的独立实例，保留存档、截图、服务器列表、配置与启动覆盖。相同运行文件会复用，冲突文件拒绝覆盖。来源变化或复制失败时停止，不发布新实例。原生库在首次启动时重新提取。", 12));
+        foreach (var warning in plan.Warnings.Take(20)) panel.Children.Add(Ui.Text("提示：" + warning, 12));
+        var confirm = Ui.Dialog("确认复制迁入", new ScrollViewer { Content = panel, MaxHeight = 420 }, "复制为独立实例");
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        App.Workspace.Core.RequireGameDirectory(plan.Target); EnsureMigrationIdle();
+        GameInstance? copied = null;
+        await App.Workspace.RunTaskAsync("复制迁入实例", plan.Name, async (progress, ct) => copied = await new InstanceMigrationService(App.Workspace.Core).ApplyAsync(plan, progress, ct));
+        if (copied is null) { App.MainWindow.Navigate("tasks"); return; }
+        App.Workspace.Settings.SelectedInstance = copied.Id; App.Workspace.SaveSettings(); Refresh();
     }
     private async void LaunchInstance(object sender, RoutedEventArgs args) => await App.Workspace.LaunchAsync();
     private async void InspectHealth(object sender, RoutedEventArgs args) => await ShowHealthDialogAsync();

@@ -121,6 +121,34 @@ internal static class UiVerification
             Check("closing repairable health report downloads no missing client", !File.Exists(healthJarPath) && App.Workspace.Tasks.Single().Name.StartsWith("健康检查 "));
             App.Workspace.RemoveTask(App.Workspace.Tasks.Single());
             File.Delete(healthVersionPath); healthSource.JavaPath = originalHealthJava; App.Workspace.Core.Instances.Save(healthSource); App.Workspace.Reload();
+            var importDialogTask = deletionPage.ShowImportDialogAsync();
+            var importDialog = await WaitForDialogAsync(importDialogTask);
+            var importMode = ((StackPanel)importDialog.Content).Children.OfType<ComboBox>().Single();
+            Check("instance import defaults to reuse and offers independent copying", importMode.SelectedIndex == 0 && importMode.Items.Count == 2);
+            importDialog.Hide(); await importDialogTask;
+            var migrationSource = Path.Combine(App.Workspace.Core.DataDirectory, "migration-source");
+            var migrationStore = new InstanceStore(migrationSource);
+            var migrationInstance = new GameInstance { Id = "migration-ui", Name = "复制迁入测试", VersionId = "migration-ui" };
+            migrationStore.Save(migrationInstance);
+            var migrationClient = Storage.Child(migrationSource, "versions/migration-ui/migration-ui.jar"); Directory.CreateDirectory(Path.GetDirectoryName(migrationClient)!); File.WriteAllBytes(migrationClient, [1, 2, 3]);
+            Storage.Write(Storage.Child(migrationSource, "versions/migration-ui/migration-ui.json"), new System.Text.Json.Nodes.JsonObject
+            {
+                ["id"] = "migration-ui", ["mainClass"] = "FixtureMain", ["libraries"] = new System.Text.Json.Nodes.JsonArray(),
+                ["downloads"] = new System.Text.Json.Nodes.JsonObject { ["client"] = new System.Text.Json.Nodes.JsonObject { ["url"] = "https://fixture.invalid/migration-client", ["sha1"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(new byte[] { 1, 2, 3 })), ["size"] = 3 } }
+            });
+            var migrationWorld = Path.Combine(migrationStore.GameDirectory(migrationInstance), "saves/World/level.dat"); Directory.CreateDirectory(Path.GetDirectoryName(migrationWorld)!); File.WriteAllText(migrationWorld, "source-world");
+            var migrationPickerTask = deletionPage.ShowMigrationDialogAsync(migrationSource);
+            var migrationPickerDialog = await WaitForDialogAsync(migrationPickerTask);
+            Check("copy import picker lists actual source instances", ((StackPanel)migrationPickerDialog.Content).Children.OfType<ComboBox>().Single().Items[0].ToString()!.Contains("复制迁入测试"));
+            migrationPickerDialog.Hide(); await migrationPickerTask;
+            var migrationPlan = await new InstanceMigrationService(App.Workspace.Core).PrepareAsync(migrationSource, migrationInstance);
+            var migrationPreviewTask = deletionPage.ShowMigrationPreviewAsync(migrationPlan);
+            var migrationPreviewDialog = await WaitForDialogAsync(migrationPreviewTask);
+            var migrationSummary = ((StackPanel)((ScrollViewer)migrationPreviewDialog.Content).Content).Children.OfType<TextBlock>().First().Text;
+            Check("copy preview identifies both roots runtime and content counts", migrationSummary.Contains(migrationSource) && migrationSummary.Contains(App.Workspace.Settings.GameDirectory) && migrationPlan.RuntimeFiles == 2 && migrationPlan.ContentFiles == 1);
+            await CaptureAsync(migrationPreviewDialog, outputDirectory, "instance-migration-preview.png");
+            migrationPreviewDialog.Hide(); await migrationPreviewTask;
+            Check("cancelling copy preview preserves source and publishes no instance", File.ReadAllText(migrationWorld) == "source-world" && !Directory.Exists(Path.Combine(App.Workspace.Settings.GameDirectory, "instances", migrationPlan.InstanceId)) && App.Workspace.Tasks.Count == 0);
             var png = Path.Combine(AppContext.BaseDirectory, "Assets", "Steve.png");
             var decoded = await Controls.PlayerPreview.DecodeAsync(png, false, default);
             Check("skin PNG decodes into normalized pixels", decoded.Bgra.Length == 64 * 64 * 4);
@@ -273,6 +301,10 @@ internal static class UiVerification
             var blockedHealthDialog = await WaitForDialogAsync(blockedHealth);
             Check("running task prevents health inspection and repair", blockedHealthDialog.Title as string == "健康检查失败");
             blockedHealthDialog.Hide(); await blockedHealth;
+            var blockedMigration = deletionPage.ShowMigrationDialogAsync(migrationSource);
+            var blockedMigrationDialog = await WaitForDialogAsync(blockedMigration);
+            Check("running task prevents instance copy before source selection", blockedMigrationDialog.Title as string == "复制迁入失败");
+            blockedMigrationDialog.Hide(); await blockedMigration;
             var task = App.Workspace.Tasks.Single(); task.Cancellation.Cancel(); await runTask;
             Check("task cancellation terminates work", task.Status == "已取消" && !task.IsRunning);
             window.Navigate("tasks"); await Task.Delay(120);

@@ -24,7 +24,27 @@ public sealed partial class MinecraftService
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', entries))));
     }
 
-    public async Task<RuntimeHealth> InspectFilesAsync(string id, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default)
+    public Task<RuntimeHealth> InspectFilesAsync(string id, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default) => InspectFilesCoreAsync(id, progress, ct, null);
+
+    internal async Task<(IReadOnlyList<string> Files, IReadOnlyList<string> Warnings)> RuntimeFilesForCopyAsync(string id, CancellationToken ct)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var report = await InspectFilesCoreAsync(id, null, ct, paths);
+        if (report.Problems.Count > 0) throw new InvalidDataException("来源运行文件缺失或损坏，请先修复：\n" + string.Join('\n', report.Problems.Take(30)));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (seen.Count > 16 || !seen.Add(id)) throw new InvalidDataException("版本继承存在循环或层数过多。");
+            var path = VersionPath(id); paths.Add(path);
+            var node = JsonNode.Parse(await File.ReadAllTextAsync(path, ct))!.AsObject();
+            if (node["inheritsFrom"]?.GetValue<string>() is not string parent) break;
+            id = Storage.Id(parent);
+        }
+        return (paths.Order(StringComparer.OrdinalIgnoreCase).ToArray(), report.Warnings);
+    }
+
+    private async Task<RuntimeHealth> InspectFilesCoreAsync(string id, IProgress<DownloadProgress>? progress, CancellationToken ct, HashSet<string>? paths)
     {
         var version = ReadVersion(id);
         if (string.IsNullOrWhiteSpace(version["mainClass"]?.GetValue<string>())) throw new InvalidDataException("版本配置缺少游戏入口类。");
@@ -38,6 +58,7 @@ public sealed partial class MinecraftService
         var problems = new List<string>(); var warnings = new List<string>(); var repairable = true; var checkedFiles = 0;
         async Task<bool> Check(DownloadFile file)
         {
+            paths?.Add(file.Path);
             ct.ThrowIfCancellationRequested(); checkedFiles++;
             var relative = Path.GetRelativePath(Root, file.Path);
             progress?.Report(new("校验游戏文件", checkedFiles, 0));
